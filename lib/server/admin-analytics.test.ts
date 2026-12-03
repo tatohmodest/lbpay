@@ -24,7 +24,7 @@ test("volume, LBPay income and PayUnit cost add up", () => {
   assert.equal(s.feeRevenue, 403);
   assert.equal(s.otherIncome, 300);
   assert.equal(s.lbpayRevenue, 703);
-  assert.equal(s.gatewayCost, Math.round(10_153 * 0.015) + 150);
+  assert.equal(s.gatewayCost, Math.round(10_000 * 0.015) + 150);
   assert.equal(s.netMargin, 703 - s.gatewayCost);
   assert.equal(s.railVolume, 20_000);
   assert.equal(s.walletVolume, 5_000);
@@ -33,7 +33,7 @@ test("volume, LBPay income and PayUnit cost add up", () => {
 });
 
 test("a quick MoMo-to-MoMo transfer pays the gateway twice", () => {
-  assert.equal(gatewayCostOf({ kind: "cross_network", amount: 10_000, fee: 350 }), Math.round(10_350 * 0.015 + 10_000 * 0.015));
+  assert.equal(gatewayCostOf({ kind: "cross_network", amount: 10_000, fee: 350 }), 300);
   assert.equal(gatewayCostOf({ kind: "send", amount: 10_000, fee: 0 }), 0);
 });
 

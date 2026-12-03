@@ -13,12 +13,12 @@ import { parsePaymentLinkPatch } from "./server/payment-links";
 import { payunitGatewayUrl } from "./site";
 import { mapRailError } from "./public-error";
 
-test("deposit covers the gateway's 1.5% of the gross; withdrawal is 2.5 percent", () => {
+test("deposit leaves 0.1% after the gateway's 1.5%; withdrawal is 2.5 percent", () => {
   assert.equal(FEE_RATES.deposit, 0.016);
   assert.equal(FEE_RATES.withdraw, 0.025);
   assert.equal(depositFee(10_000), 160);
-  // Gateway takes 1.5% of amount + fee: 10,160 × 1.5% ≈ 152.4, covered by 160 with ~8 XAF left
-  assert.ok(depositFee(10_000) >= (10_000 + depositFee(10_000)) * 0.015);
+  // Gateway takes 1.5% of the amount: 150 of the 160, LBPay keeps 10.
+  assert.equal(depositFee(10_000) - 10_000 * 0.015, 10);
   assert.equal(momoOutFee(10_000), 250);
   assert.equal(directTransferFee(10_000, "mtn", "mtn"), 250);
 });

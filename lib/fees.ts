@@ -1,7 +1,6 @@
 /**
  * Our payment gateway takes 1.5% of every collection and 1.5% of every payout.
- * - deposit is 1.6%: it covers the gateway's 1.5% of the *gross* amount
- *   (amount + fee, about 1.524% of the amount) and leaves LBPay about 0.08%.
+ * - deposit is 1.6%: the gateway takes 1.5% of the amount, LBPay keeps 0.1%.
  * - checkout (a customer paying a business) is a flat 2%: kept round on purpose.
  * - apiCollection is charged to the developer, taken from what they receive.
  */

@@ -46,11 +46,11 @@ export type PeriodSummary = {
 /** What the gateway earned on one successful transaction (estimate). */
 export function gatewayCostOf(tx: Pick<StoredTx, "kind" | "amount" | "fee">) {
   const amount = tx.amount || 0;
-  const fee = tx.fee || 0;
-  if (IN.has(tx.kind)) return Math.round((amount + fee) * GATEWAY_RATE);
+  // PayUnit takes 1.5% of the amount, not of our fee on top.
+  if (IN.has(tx.kind)) return Math.round(amount * GATEWAY_RATE);
   if (OUT.has(tx.kind)) return Math.round(amount * GATEWAY_RATE);
-  // A quick MoMo-to-MoMo transfer is collected (amount + fee) and paid out (amount).
-  if (tx.kind === "cross_network") return Math.round((amount + fee) * GATEWAY_RATE + amount * GATEWAY_RATE);
+  // A quick MoMo-to-MoMo transfer goes through PayUnit twice: collected, then paid out.
+  if (tx.kind === "cross_network") return Math.round(amount * GATEWAY_RATE * 2);
   return 0;
 }
 
