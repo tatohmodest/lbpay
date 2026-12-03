@@ -112,7 +112,7 @@ export const SITE_FAQS = [
   {
     question: "How much does LBPay cost?",
     answer:
-      "Opening an account is free and LBPay to LBPay transfers are always free. Adding money costs 1.53%, sending to an MTN or Orange number costs 2.5%, and a direct MTN to Orange transfer costs 3.5%. The fee is added on top, so the person you pay receives the full amount, and you see the total before you enter your PIN.",
+      "Opening an account is free and LBPay to LBPay transfers are always free. Adding money costs 1.6%, sending to an MTN or Orange number costs 2.5%, and a direct MTN to Orange transfer costs 3.5%. The fee is added on top, so the person you pay receives the full amount, and you see the total before you enter your PIN.",
   },
   {
     question: "Is my money safe with LBPay?",
@@ -160,7 +160,7 @@ export const SITE_FAQS_FR = [
   {
     question: "Combien coûte LBPay ?",
     answer:
-      "L'ouverture de compte est gratuite et les transferts LBPay vers LBPay sont toujours gratuits. Ajouter de l'argent coûte 1,53 %, envoyer vers un numéro MTN ou Orange coûte 2,5 %, et un transfert direct MTN vers Orange coûte 3,5 %. Les frais s'ajoutent au montant : la personne que vous payez reçoit tout, et vous voyez le total avant de saisir votre PIN.",
+      "L'ouverture de compte est gratuite et les transferts LBPay vers LBPay sont toujours gratuits. Ajouter de l'argent coûte 1,6 %, envoyer vers un numéro MTN ou Orange coûte 2,5 %, et un transfert direct MTN vers Orange coûte 3,5 %. Les frais s'ajoutent au montant : la personne que vous payez reçoit tout, et vous voyez le total avant de saisir votre PIN.",
   },
   {
     question: "Mon argent est-il en sécurité avec LBPay ?",

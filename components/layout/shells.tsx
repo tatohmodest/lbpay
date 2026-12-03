@@ -7,6 +7,7 @@ import { AppHeader, BottomNav } from "@/components/layout/app-header";
 import type { ReactNode } from "react";
 import { ConsoleSidebar, type NavItem } from "@/components/layout/console-sidebar";
 import { cn } from "@/lib/cn";
+import { AnnouncementBanner } from "@/components/announcement-banner";
 
 export function Guard({ children }: { children: React.ReactNode }) {
   const me = useMe();
@@ -36,6 +37,7 @@ export function WalletShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen bg-paper pb-24 md:pb-0">
         <AppHeader />
         <main className="mx-auto max-w-7xl px-4 pb-6 pt-[calc(var(--header-h)+1.25rem)] md:px-8 md:pb-8">
+          <AnnouncementBanner />
           {children}
         </main>
         <BottomNav />
@@ -89,6 +91,7 @@ export function ConsoleShell({
             "px-4 pb-24 pt-[calc(var(--header-h)+0.75rem)] md:px-8 md:pb-8 lg:ml-64 lg:pt-8",
           )}
         >
+          <AnnouncementBanner />
           {children}
         </main>
         {bottomNav ?? <BottomNav />}

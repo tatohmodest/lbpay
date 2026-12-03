@@ -7,6 +7,7 @@ import {
   BarChart3,
   FileCheck,
   LayoutDashboard,
+  Megaphone,
   MessageSquare,
   ScrollText,
   ShieldAlert,
@@ -27,9 +28,10 @@ const items: Array<{ href: string; label: string; short?: string; icon: typeof L
   { href: "/admin/transactions", label: "Transactions", short: "Payments", icon: ArrowLeftRight, scope: "finance" },
   { href: "/admin/wallets", label: "Wallets", icon: Wallet, scope: "finance" },
   { href: "/admin/audit", label: "Audit", icon: ScrollText, scope: "audit" },
+  { href: "/admin/announcements", label: "Announcements", short: "Notices", icon: Megaphone, scope: "support" },
 ];
 
-const MOBILE_ORDER = ["/admin", "/admin/analytics", "/admin/kyc", "/admin/support", "/admin/users", "/admin/transactions", "/admin/wallets", "/admin/audit"];
+const MOBILE_ORDER = ["/admin", "/admin/analytics", "/admin/kyc", "/admin/support", "/admin/users", "/admin/transactions", "/admin/wallets", "/admin/announcements", "/admin/audit"];
 
 export function AdminLayoutClient({ children }: { children: React.ReactNode }) {
   const path = usePathname();

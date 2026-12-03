@@ -275,7 +275,13 @@ export type DbShape = {
   savings?: StoredSavingsPlan[];
   adminInvites?: AdminInvite[];
   /** Emergency switches. payoutsOn must be explicitly true for money to leave LBPay. */
-  settings?: { payoutsOn?: boolean; payoutsChangedBy?: string; payoutsChangedAt?: string };
+  settings?: {
+    payoutsOn?: boolean;
+    payoutsChangedBy?: string;
+    payoutsChangedAt?: string;
+    /** A notice every signed-in person sees, such as planned maintenance. */
+    announcement?: Announcement | null;
+  };
   vapid?: { publicKey: string; privateKey: string };
 };
 
@@ -2280,6 +2286,39 @@ export async function claimAdminInvite(user: StoredUser) {
 /* ------------------------------------------------------------------ */
 /* Payout switch                                                       */
 /* ------------------------------------------------------------------ */
+
+export type Announcement = {
+  id: string;
+  tone: "info" | "warning" | "critical";
+  title: string;
+  message: string;
+  /** Shown until this time; none = until an admin removes it. */
+  endsAt?: string;
+  createdBy: string;
+  createdAt: string;
+};
+
+/** The announcement people should see now, or null. */
+export async function currentAnnouncement(): Promise<Announcement | null> {
+  const db = await getDb();
+  const a = db.settings?.announcement;
+  if (!a) return null;
+  if (a.endsAt && +new Date(a.endsAt) < Date.now()) return null;
+  return a;
+}
+
+export async function setAnnouncement(next: Announcement | null, actorId: string) {
+  const db = await getDb();
+  db.settings = { ...(db.settings || {}), announcement: next };
+  await saveDb(db);
+  await writeAudit({
+    actorId,
+    action: next ? "announcement.publish" : "announcement.remove",
+    targetType: "settings",
+    targetId: "announcement",
+    note: next ? `${next.tone}: ${next.title}` : undefined,
+  });
+}
 
 export async function payoutSwitch() {
   const db = await getDb();

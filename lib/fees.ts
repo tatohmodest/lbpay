@@ -1,12 +1,12 @@
 /**
  * Our payment gateway takes 1.5% of every collection and 1.5% of every payout.
- * - deposit is 1.53% so it covers the gateway's 1.5% of the *gross* amount
- *   (amount + fee), which a flat 1.5% does not.
+ * - deposit is 1.6%: it covers the gateway's 1.5% of the *gross* amount
+ *   (amount + fee, about 1.524% of the amount) and leaves LBPay about 0.08%.
  * - checkout (a customer paying a business) is a flat 2%: kept round on purpose.
  * - apiCollection is charged to the developer, taken from what they receive.
  */
 export const FEE_RATES = {
-  deposit: 0.0153,
+  deposit: 0.016,
   checkout: 0.02,
   apiCollection: 0.025,
   withdraw: 0.025,

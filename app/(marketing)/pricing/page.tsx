@@ -12,7 +12,7 @@ import { FEATURES } from "@/lib/flags";
 
 export const metadata = productMetadata(
   "Pricing and fees",
-  "Every LBPay fee in plain numbers. Free wallet transfers, 1.53% to add money, 2.5% to Mobile Money. No monthly fee, no hidden exchange margin.",
+  "Every LBPay fee in plain numbers. Free wallet transfers, 1.6% to add money, 2.5% to Mobile Money. No monthly fee, no hidden exchange margin.",
   "/pricing",
 );
 
