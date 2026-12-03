@@ -15,6 +15,8 @@ const PUBLIC = [
   "/login",
   "/signup",
   "/verify",
+  // The page a code email links to: opened signed out, often in a new tab.
+  "/code",
   "/forgot",
   "/pin/setup",
   "/docs",
