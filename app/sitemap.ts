@@ -6,6 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const publicRoutes = [
     { path: "/", changeFrequency: "weekly" as const, priority: 1 },
     { path: "/products/wallet", changeFrequency: "weekly" as const, priority: 0.9 },
+    { path: "/njangi", changeFrequency: "weekly" as const, priority: 0.9 },
     { path: "/products/business", changeFrequency: "weekly" as const, priority: 0.9 },
     { path: "/products/developers", changeFrequency: "weekly" as const, priority: 0.9 },
     { path: "/docs", changeFrequency: "weekly" as const, priority: 0.9 },

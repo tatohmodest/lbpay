@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BookOpen, Code2, Download, Heart, Menu, Receipt, ShieldCheck, Store, TrendingUp, Wallet } from "lucide-react";
+import { BookOpen, Code2, Download, Heart, Menu, Receipt, ShieldCheck, Store, TrendingUp, Users, Wallet } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { RightDrawer } from "@/components/ui/right-drawer";
@@ -35,6 +35,7 @@ export function SiteHeader() {
     { href: "/products/wallet", label: t("nav.personal"), icon: Wallet, copy: L("Your XAF wallet and @handle", "Votre portefeuille XAF et @identifiant") },
     { href: "/products/business", label: t("nav.business"), icon: Store, copy: L("Shop links, QR and checkout", "Liens boutique, QR et paiement") },
     { href: "/products/developers", label: t("nav.developers"), icon: Code2, copy: L("Payments API, sandbox, webhooks", "API de paiement, sandbox, webhooks") },
+    { href: "/njangi", label: "Njangi", icon: Users, copy: L("Save together: take turns, bid or collect on one day", "Épargnez ensemble : à tour de rôle, aux enchères ou le même jour") },
     { href: "/pricing", label: t("nav.pricing"), icon: Receipt, copy: L("Every fee, in plain numbers", "Tous les frais, en clair") },
     { href: "/security", label: t("nav.security"), icon: ShieldCheck, copy: L("How your money is protected", "Comment votre argent est protégé") },
     { href: "/investors", label: L("Investors", "Investisseurs"), icon: TrendingUp, copy: L("Back what we're building", "Soutenez ce que nous construisons") },

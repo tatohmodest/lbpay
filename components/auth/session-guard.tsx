@@ -28,6 +28,7 @@ const PUBLIC = [
   "/security",
   "/about",
   "/investors",
+  "/njangi",
   "/privacy",
   "/copyright",
   "/pin",
