@@ -74,3 +74,26 @@ test("a full njangi: join, start, everyone pays, the pot goes out, the next roun
   await nj.payShare("u2", n.id);
   await assert.rejects(nj.releaseRound("u1", n.id), /after its due date/);
 });
+
+test("save together: everyone pays each round and all collect their own savings on the last day", async () => {
+  const { getDb } = await import("./db");
+  const nj = await import("./njangi");
+  const n = await nj.createNjangi("u1", { kind: "together", rounds: 2, name: "Christmas", amount: 5_000, frequency: "monthly", maxMembers: 2, order: "draw", coverCashOut: false });
+  await nj.joinNjangi("u3", n.code);
+  await nj.startNjangi("u1", n.id);
+  const before = await getDb();
+  const b1 = before.wallets.find((w) => w.userId === "u1")!.balance;
+  const b3 = before.wallets.find((w) => w.userId === "u3")!.balance;
+  await nj.payShare("u1", n.id);
+  const r1 = await nj.payShare("u3", n.id);
+  assert.equal(r1.njangi.status, "running"); // round 1 closed, money stays saved
+  assert.equal(r1.njangi.pot, 10_000);
+  await nj.payShare("u1", n.id);
+  const r2 = await nj.payShare("u3", n.id);
+  assert.equal(r2.njangi.status, "completed");
+  const after = await getDb();
+  // Each paid 10,000 in and got exactly 10,000 back on the same day.
+  assert.equal(after.wallets.find((w) => w.userId === "u1")!.balance, b1);
+  assert.equal(after.wallets.find((w) => w.userId === "u3")!.balance, b3);
+  assert.equal(after.njangis!.find((x) => x.id === n.id)!.pot, 0);
+});

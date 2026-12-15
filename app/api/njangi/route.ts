@@ -21,6 +21,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, njangi: await njangiView(n, auth.user.id) });
     }
     const n = await createNjangi(auth.user.id, {
+      kind: body.kind === "together" ? "together" : "rotating",
+      rounds: Number(body.rounds) || undefined,
       name: String(body.name || ""),
       amount: Number(body.amount),
       frequency: body.frequency as NjangiInput["frequency"],

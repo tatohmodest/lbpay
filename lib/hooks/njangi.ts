@@ -1,17 +1,18 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Njangi, NjangiFrequency, NjangiOrder } from "@/lib/njangi";
+import type { Njangi, NjangiFrequency, NjangiKind, NjangiOrder } from "@/lib/njangi";
 
 type Person = { id: string; name: string; lbpayId: string; avatar: string } | null;
 
-export type NjangiView = Omit<Njangi, "members" | "rounds"> & {
+export type NjangiView = Omit<Njangi, "members" | "rounds" | "kind"> & {
+  kind: NjangiKind;
   share: number;
   fullPot: number;
   isOwner: boolean;
   me: string;
   currentRound: number | null;
-  members: Array<{ userId: string; joinedAt: string; user: Person; paidThisRound: boolean; missedRounds: number }>;
+  members: Array<{ userId: string; joinedAt: string; user: Person; paidThisRound: boolean; missedRounds: number; saved: number }>;
   rounds: Array<Njangi["rounds"][number] & { beneficiary: Person }>;
 };
 
@@ -51,6 +52,8 @@ export function useCreateNjangi() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (input: {
+      kind: NjangiKind;
+      rounds?: number;
       name: string;
       amount: number;
       frequency: NjangiFrequency;

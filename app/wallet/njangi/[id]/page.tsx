@@ -34,6 +34,8 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
   }
 
   const round = n.currentRound !== null ? n.rounds[n.currentRound] : null;
+  const together = n.kind === "together";
+  const collectionDay = n.rounds.length ? n.rounds[n.rounds.length - 1].dueAt : null;
   const me = n.members.find((m) => m.userId === n.me);
   const paidCount = round ? round.paid.length : 0;
   const overdue = round ? new Date(round.dueAt).getTime() < (q.dataUpdatedAt || 0) : false;
@@ -84,7 +86,9 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
           {n.isOwner ? (
             <Button className="w-full" disabled={n.members.length < 2 || act.isPending} onClick={() => run("start", L("Njangi started", "Njangi lancée"))}>
               {n.order === "draw"
-                ? L(`Start and draw the order (${n.members.length} members)`, `Lancer et tirer l'ordre (${n.members.length} membres)`)
+                ? together
+                  ? L(`Start saving (${n.members.length} members)`, `Commencer l'épargne (${n.members.length} membres)`)
+                  : L(`Start and draw the order (${n.members.length} members)`, `Lancer et tirer l'ordre (${n.members.length} membres)`)
                 : L(`Start (${n.members.length} members)`, `Lancer (${n.members.length} membres)`)}
             </Button>
           ) : (
@@ -101,6 +105,17 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
           <p className="text-xs font-bold uppercase tracking-wide text-white/70">
             {L("Round", "Tour")} {round.index + 1} {L("of", "sur")} {n.rounds.length} · {L("due", "échéance")} {formatDate(round.dueAt)}
           </p>
+          {together ? (
+            <div>
+              <p className="text-lg font-black">
+                {L("Saving together", "Épargne commune")} · {L("collection day", "jour de collecte")} {collectionDay ? formatDate(collectionDay) : ""}
+              </p>
+              <p className="text-sm text-white/70">
+                {formatXAF(n.pot)} {L("saved by the group", "épargnés par le groupe")} · {L("you", "vous")}: {formatXAF(me?.saved || 0)} · {paidCount}/{n.members.length}{" "}
+                {L("paid this round", "ont payé ce tour")}
+              </p>
+            </div>
+          ) : (
           <div className="flex items-center gap-3">
             {round.beneficiary ? (
               <AppImg src={round.beneficiary.avatar} alt="" width={48} height={48} className="size-12 rounded-full object-cover" />
@@ -114,6 +129,7 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
               </p>
             </div>
           </div>
+          )}
           <div className="h-2 overflow-hidden rounded-full bg-white/15">
             <div className="h-full rounded-full bg-brand" style={{ width: `${(paidCount / Math.max(1, n.members.length)) * 100}%` }} />
           </div>
@@ -126,7 +142,7 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
           )}
           {n.isOwner && overdue && n.pot > 0 ? (
             <Button variant="secondary" className="w-full" disabled={act.isPending} onClick={() => run("release", L("Pot paid out", "Cagnotte versée"))}>
-              {L("Pay out what's collected now", "Verser maintenant ce qui est collecté")}
+              {together ? L("Close this round and move on", "Clôturer ce tour et continuer") : L("Pay out what's collected now", "Verser maintenant ce qui est collecté")}
             </Button>
           ) : null}
         </div>
@@ -134,7 +150,9 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
 
       {n.status === "completed" ? (
         <p className="rounded-[1.25rem] bg-brand-soft p-4 text-sm font-semibold text-brand-deep">
-          {L("This njangi is finished: everyone has had their turn.", "Cette njangi est terminée : chacun a eu son tour.")}
+          {together
+            ? L("Collection day is done: everyone's savings are in their wallets.", "Le jour de collecte est passé : l'épargne de chacun est dans son portefeuille.")
+            : L("This njangi is finished: everyone has had their turn.", "Cette njangi est terminée : chacun a eu son tour.")}
         </p>
       ) : null}
 
@@ -152,7 +170,7 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
                   </p>
                   <p className="text-xs text-muted">
                     @{m.user?.lbpayId}
-                    {turn ? ` · ${L("turn", "tour")} ${turn.index + 1}` : ""}
+                    {together ? ` · ${L("saved", "épargné")} ${formatXAF(m.saved)}` : turn ? ` · ${L("turn", "tour")} ${turn.index + 1}` : ""}
                     {m.missedRounds ? ` · ${m.missedRounds} ${L("unpaid", "impayé(s)")}` : ""}
                   </p>
                 </div>
@@ -169,15 +187,19 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
 
       {n.rounds.length ? (
         <section className="rounded-[1.5rem] bg-white p-4 ring-1 ring-line/80">
-          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">{L("Turn order", "Ordre des tours")}</h2>
+          <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-muted">{together ? L("Rounds", "Tours") : L("Turn order", "Ordre des tours")}</h2>
           <ol className="space-y-2">
             {n.rounds.map((r) => (
               <li key={r.index} className="flex items-center justify-between gap-3 text-sm">
                 <span className="min-w-0 truncate">
-                  <b>{r.index + 1}.</b> {r.beneficiaryId === n.me ? L("You", "Vous") : r.beneficiary?.name} · {formatDate(r.dueAt)}
+                  <b>{r.index + 1}.</b> {together ? (r.index === n.rounds.length - 1 ? L("Collection day", "Jour de collecte") : L("Save", "Épargne")) : r.beneficiaryId === n.me ? L("You", "Vous") : r.beneficiary?.name} · {formatDate(r.dueAt)}
                 </span>
                 <span className={cn("shrink-0 text-xs font-semibold", r.paidOutAt ? "text-brand-deep" : "text-muted")}>
-                  {r.paidOutAt ? `${L("received", "reçu")} ${formatXAF(r.paidOutAmount || 0)}` : r.index === n.currentRound ? L("now", "en cours") : L("upcoming", "à venir")}
+                  {r.paidOutAt
+                    ? `${together ? L("saved", "épargné") : L("received", "reçu")} ${formatXAF(r.paidOutAmount || 0)}`
+                    : r.index === n.currentRound
+                      ? L("now", "en cours")
+                      : L("upcoming", "à venir")}
                 </span>
               </li>
             ))}
@@ -192,7 +214,9 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
         amount={n.share}
         details={[
           { label: L("Round", "Tour"), value: `${(round?.index ?? 0) + 1}` },
-          { label: L("Goes to", "Pour"), value: round?.beneficiaryId === n.me ? L("You", "Vous") : round?.beneficiary?.name || "" },
+          together
+            ? { label: L("Collection day", "Jour de collecte"), value: collectionDay ? formatDate(collectionDay) : "" }
+            : { label: L("Goes to", "Pour"), value: round?.beneficiaryId === n.me ? L("You", "Vous") : round?.beneficiary?.name || "" },
           { label: L("Fee", "Frais"), value: L("None", "Aucun") },
         ]}
         loading={act.isPending}

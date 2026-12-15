@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn";
 import { formatDate, formatXAF } from "@/lib/format";
 import { useCreateNjangi, useJoinNjangi, useNjangis, type NjangiView } from "@/lib/hooks/njangi";
 import { useL } from "@/lib/i18n/use-i18n";
-import { NJANGI, cashOutCover, frequencyWord, type NjangiFrequency, type NjangiOrder } from "@/lib/njangi";
+import { NJANGI, cashOutCover, frequencyWord, type NjangiFrequency, type NjangiKind, type NjangiOrder } from "@/lib/njangi";
 import { useNotify } from "@/lib/notify";
 
 const FREQS: Array<{ id: NjangiFrequency; en: string; fr: string }> = [
@@ -107,7 +107,11 @@ function GroupCard({ n }: { n: NjangiView }) {
                 : L("Cancelled", "Annulée")}
         </span>
       </div>
-      {round ? (
+      {round && n.kind === "together" ? (
+        <p className="mt-2 text-xs text-muted">
+          {L("Saving together", "Épargne commune")} · {L("collection day", "jour de collecte")} {formatDate(n.rounds[n.rounds.length - 1].dueAt)}
+        </p>
+      ) : round ? (
         <p className="mt-2 text-xs text-muted">
           {L("Round", "Tour")} {round.index + 1}: {round.beneficiaryId === n.me ? L("your turn", "votre tour") : round.beneficiary?.name} ·{" "}
           {L("due", "échéance")} {formatDate(round.dueAt)}
@@ -158,13 +162,35 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
   const [frequency, setFrequency] = useState<NjangiFrequency>("monthly");
   const [order, setOrder] = useState<NjangiOrder>("draw");
   const [cover, setCover] = useState(true);
+  const [kind, setKind] = useState<NjangiKind>("rotating");
+  const [rounds, setRounds] = useState("12");
 
   const a = Math.max(0, Number(amount) || 0);
+  const rCount = Math.max(0, Number(rounds) || 0);
+  const together = kind === "together";
   const m = Math.max(0, Number(members) || 0);
   const extra = cover ? cashOutCover(a) : 0;
 
   return (
     <div className="space-y-4 rounded-[1.5rem] bg-white p-5 ring-1 ring-line/80">
+      <div className="grid grid-cols-2 gap-2">
+        {(
+          [
+            { id: "rotating", en: "Take turns", fr: "Chacun son tour", hint: L("One member takes the whole pot each round", "Un membre prend toute la cagnotte à chaque tour") },
+            { id: "together", en: "Save together", fr: "Épargner ensemble", hint: L("Everyone collects their savings on the same day", "Chacun récupère son épargne le même jour") },
+          ] as const
+        ).map((k) => (
+          <button
+            key={k.id}
+            type="button"
+            onClick={() => setKind(k.id)}
+            className={cn("rounded-2xl border px-3 py-2 text-left", kind === k.id ? "border-brand bg-brand text-white" : "border-line")}
+          >
+            <span className="block text-sm font-bold">{L(k.en, k.fr)}</span>
+            <span className={cn("block text-[11px]", kind === k.id ? "text-white/85" : "text-muted")}>{k.hint}</span>
+          </button>
+        ))}
+      </div>
       <Field label={L("Name", "Nom")}>
         <Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder={L("Family njangi", "Njangi de la famille")} />
       </Field>
@@ -188,7 +214,12 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
           </button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      {together ? (
+        <Field label={L(`How many rounds before collection day`, `Nombre de tours avant le jour de collecte`)}>
+          <Input inputMode="numeric" value={rounds} onChange={(e) => setRounds(e.target.value.replace(/\D/g, ""))} />
+        </Field>
+      ) : null}
+      <div className={cn("grid grid-cols-2 gap-2", together && "hidden")}>
         {(
           [
             { id: "draw", en: "Fair draw", fr: "Tirage au sort", hint: L("LBPay draws the order when you start", "LBPay tire l'ordre au démarrage") },
@@ -212,8 +243,12 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
           <span className="font-bold">{L("Cover the cash-out", "Couvrir le retrait")}</span>
           <span className="block text-muted">
             {L(
-              `Each member adds ${formatXAF(cashOutCover(a))}, so whoever collects can send the whole pot to MTN or Orange and still get ${formatXAF(a * m)}.`,
-              `Chaque membre ajoute ${formatXAF(cashOutCover(a))}, pour que celui qui reçoit puisse envoyer toute la cagnotte vers MTN ou Orange et toucher ${formatXAF(a * m)}.`,
+              together
+                ? `Each member adds ${formatXAF(cashOutCover(a))} a round, so on collection day they can send their savings to MTN or Orange and still get ${formatXAF(a * rCount)}.`
+                : `Each member adds ${formatXAF(cashOutCover(a))}, so whoever collects can send the whole pot to MTN or Orange and still get ${formatXAF(a * m)}.`,
+              together
+                ? `Chaque membre ajoute ${formatXAF(cashOutCover(a))} par tour, pour envoyer son épargne vers MTN ou Orange le jour de collecte et toucher ${formatXAF(a * rCount)}.`
+                : `Chaque membre ajoute ${formatXAF(cashOutCover(a))}, pour que celui qui reçoit puisse envoyer toute la cagnotte vers MTN ou Orange et toucher ${formatXAF(a * m)}.`,
             )}
           </span>
         </span>
@@ -222,9 +257,16 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
         <p>
           {L("Each member pays", "Chaque membre paie")} <b>{formatXAF(a + extra)}</b> {L("every", "chaque")} {frequencyWord(frequency)}.
         </p>
-        <p>
-          {L("Each turn collects", "Chaque tour reçoit")} <b>{formatXAF((a + extra) * m)}</b>. {L("Paying shares between LBPay wallets is free.", "Payer sa part entre portefeuilles LBPay est gratuit.")}
-        </p>
+        {together ? (
+          <p>
+            {L("On collection day each member gets", "Le jour de collecte, chaque membre reçoit")} <b>{formatXAF((a + extra) * rCount)}</b>{" "}
+            {L(`after ${rCount} rounds`, `après ${rCount} tours`)}. {L("Paying shares between LBPay wallets is free.", "Payer sa part entre portefeuilles LBPay est gratuit.")}
+          </p>
+        ) : (
+          <p>
+            {L("Each turn collects", "Chaque tour reçoit")} <b>{formatXAF((a + extra) * m)}</b>. {L("Paying shares between LBPay wallets is free.", "Payer sa part entre portefeuilles LBPay est gratuit.")}
+          </p>
+        )}
       </div>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={onCancel}>
@@ -232,10 +274,10 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
         </Button>
         <Button
           className="flex-1"
-          disabled={create.isPending || name.trim().length < 2 || a < NJANGI.minAmount || m < NJANGI.minMembers}
+          disabled={create.isPending || name.trim().length < 2 || a < NJANGI.minAmount || m < NJANGI.minMembers || (together && rCount < 1)}
           onClick={() =>
             create.mutate(
-              { name, amount: a, frequency, maxMembers: m, order, coverCashOut: cover },
+              { kind, rounds: together ? rCount : undefined, name, amount: a, frequency, maxMembers: m, order, coverCashOut: cover },
               {
                 onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),
                 onError: (e) => notify.error(L("Couldn't create", "Création impossible"), e.message),

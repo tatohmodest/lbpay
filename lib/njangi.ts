@@ -8,12 +8,19 @@ import { FEE_RATES, feeOn } from "@/lib/fees";
 export type NjangiFrequency = "weekly" | "biweekly" | "monthly";
 export type NjangiOrder = "draw" | "join";
 export type NjangiStatus = "forming" | "running" | "completed" | "cancelled";
+/**
+ * rotating: one member takes the whole pot each round, in turn.
+ * together: everyone saves each round and all collect their own savings on the same end date.
+ */
+export type NjangiKind = "rotating" | "together";
 
 export const NJANGI = {
   minAmount: 1_000,
   maxAmount: 1_000_000,
   minMembers: 2,
   maxMembers: 50,
+  /** A save-together njangi runs for this many rounds at most. */
+  maxRounds: 60,
 } as const;
 
 export type NjangiMember = { userId: string; joinedAt: string };
@@ -21,6 +28,7 @@ export type NjangiMember = { userId: string; joinedAt: string };
 export type NjangiRound = {
   index: number;
   dueAt: string;
+  /** Who collects this round; empty in a save-together njangi. */
   beneficiaryId: string;
   /** Members who have paid their share this round. */
   paid: string[];
@@ -33,6 +41,12 @@ export type Njangi = {
   code: string;
   name: string;
   ownerId: string;
+  /** Missing on njangis made before save-together existed: those take turns. */
+  kind?: NjangiKind;
+  /** Save-together only: how many rounds before everyone collects. */
+  roundsPlanned?: number;
+  /** Save-together only: what each member has put in so far. */
+  saved?: Record<string, number>;
   /** What each member puts in every round, before any cash-out cover. */
   amount: number;
   /** Each member adds a little so whoever collects can cash the pot out to MoMo in full. */
@@ -96,11 +110,18 @@ export function shuffled<T>(items: T[], random: (maxExclusive: number) => number
   return out;
 }
 
+export function kindOf(n: Pick<Njangi, "kind">): NjangiKind {
+  return n.kind === "together" ? "together" : "rotating";
+}
+
 export function currentRound(n: Pick<Njangi, "rounds">) {
   return n.rounds.find((r) => !r.paidOutAt) || null;
 }
 
 export type NjangiInput = {
+  kind?: NjangiKind;
+  /** Save-together only. */
+  rounds?: number;
   name: string;
   amount: number;
   frequency: NjangiFrequency;
@@ -119,6 +140,13 @@ export function validateNjangiInput(input: Partial<NjangiInput>): string {
   const max = Number(input.maxMembers);
   if (!Number.isInteger(max) || max < NJANGI.minMembers || max > NJANGI.maxMembers) {
     return `A njangi has ${NJANGI.minMembers} to ${NJANGI.maxMembers} members.`;
+  }
+  if (input.kind === "together") {
+    const rounds = Number(input.rounds);
+    if (!Number.isInteger(rounds) || rounds < 1 || rounds > NJANGI.maxRounds) {
+      return `Pick how many rounds to save, 1 to ${NJANGI.maxRounds}.`;
+    }
+    return "";
   }
   if (!["draw", "join"].includes(String(input.order))) return "Pick how the order is set.";
   return "";
