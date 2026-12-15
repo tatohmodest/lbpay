@@ -83,6 +83,7 @@ const MONEY_OUT: TransactionKind[] = [
   "penalty",
   "international",
   "shop_slots",
+  "njangi_pay",
 ];
 
 export function isMoneyOut(kind: string) {

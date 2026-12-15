@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Code2, Download, Globe2, Menu, PiggyBank, Shield, Store, Wallet } from "lucide-react";
+import { Code2, Download, Globe2, Menu, PiggyBank, Shield, Store, Users, Wallet } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { NotificationsButton } from "@/components/notifications-button";
@@ -33,6 +33,7 @@ export function AppHeader({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const products = [
     { href: "/wallet", label: t("nav.wallet"), icon: Wallet, copy: "Send, receive, and pay from one place", show: true },
     { href: "/wallet/savings", label: t("nav.savings"), icon: PiggyBank, copy: "Daily, weekly or monthly pots with a streak", show: true },
+    { href: "/wallet/njangi", label: "Njangi", icon: Users, copy: "Save together: one member takes the pot each round", show: true },
     { href: "/wallet/international", label: t("nav.abroad"), icon: Globe2, copy: "Coming this Friday", show: true },
     {
       href: "/business",

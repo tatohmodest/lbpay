@@ -26,7 +26,9 @@ export type TransactionKind =
   | "penalty"
   | "international"
   | "international_in"
-  | "shop_slots";
+  | "shop_slots"
+  | "njangi_pay"
+  | "njangi_payout";
 
 export type SavingsFrequency = "daily" | "weekly" | "monthly";
 export type SavingsStatus = "active" | "paused" | "completed" | "closed";

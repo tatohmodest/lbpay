@@ -10,7 +10,7 @@ const OUT = new Set(["withdraw", "payout", "international"]);
 /** Kinds where the whole amount is LBPay's own income, not customer money moving. */
 const INCOME_KINDS = new Set(["penalty", "shop_slots"]);
 /** Mirrors and internal bookkeeping: never counted as volume. */
-const NOT_VOLUME = new Set(["receive", "savings_in", "savings_out", "adjustment", "reversal", "penalty", "shop_slots"]);
+const NOT_VOLUME = new Set(["receive", "savings_in", "savings_out", "adjustment", "reversal", "penalty", "shop_slots", "njangi_payout"]);
 
 export type Period = "today" | "7d" | "30d" | "all";
 

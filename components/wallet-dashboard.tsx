@@ -125,7 +125,7 @@ const ACTIONS = [
   { href: "/wallet/deposit", label: "Deposit", art: ACTION_ART.deposit },
   { href: "/wallet/withdraw", label: "Withdraw", art: ACTION_ART.withdraw },
   { href: "/wallet/quick", label: "Quick", art: ACTION_ART.quick },
-  { href: "/wallet/qr", label: "QR", art: ACTION_ART.qr },
+  { href: "/wallet/njangi", label: "Njangi", art: ACTION_ART.people, badge: "New" },
 ] as const;
 
 const ACTION_FR: Record<string, string> = {
@@ -137,6 +137,7 @@ const ACTION_FR: Record<string, string> = {
   Withdraw: "Retirer",
   Quick: "Rapide",
   QR: "QR",
+  Njangi: "Njangi",
   New: "Nouveau",
   Soon: "Bientôt",
 };

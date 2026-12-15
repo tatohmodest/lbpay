@@ -54,6 +54,8 @@ const KIND_TITLE: Record<TransactionKind, string> = {
   international: "Sent abroad",
   international_in: "Received from abroad",
   shop_slots: "Product slots",
+  njangi_pay: "Njangi share",
+  njangi_payout: "Njangi pot",
 };
 
 const STATUS_LABEL: Record<TransactionStatus, string> = {

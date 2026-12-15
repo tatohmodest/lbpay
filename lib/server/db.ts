@@ -25,6 +25,7 @@ import { withLedgerLock } from "@/lib/server/ledger-lock";
 import { serialByKey } from "@/lib/server/serial";
 import { applyRailSettlement } from "@/lib/server/settle-rail";
 import type { BusinessKind } from "@/lib/kyc";
+import type { Njangi } from "@/lib/njangi";
 import type {
   AccountKind,
   AccountStatus,
@@ -109,6 +110,8 @@ export type StoredTx = Transaction & {
   meta?: {
     /** PayUnit holds the payout until it is approved on the PayUnit dashboard. */
     awaitingApproval?: boolean;
+    njangiId?: string;
+    njangiRound?: number;
     /** LBPay held this payout for a person to review before it reaches the gateway. */
     heldForReview?: boolean;
     reviewReason?: string;
@@ -273,6 +276,7 @@ export type DbShape = {
   supportThreads?: StoredSupportThread[];
   supportMessages?: StoredSupportMessage[];
   savings?: StoredSavingsPlan[];
+  njangis?: Njangi[];
   adminInvites?: AdminInvite[];
   /** Emergency switches. payoutsOn must be explicitly true for money to leave LBPay. */
   settings?: {
@@ -384,6 +388,7 @@ function mergeLedgers(base: DbShape, next: DbShape): DbShape {
     supportThreads: withoutDeletedUsers(mergeById(base.supportThreads, next.supportThreads), deletedUserIds),
     supportMessages: mergeById(base.supportMessages, next.supportMessages).filter((item) => !deletedUsers.has(item.authorId)),
     savings: withoutDeletedUsers(mergeById(base.savings, next.savings), deletedUserIds),
+    njangis: mergeById(base.njangis, next.njangis),
     otps: next.otps || [],
     vapid: next.vapid || base.vapid,
   };
@@ -433,6 +438,7 @@ async function empty(): Promise<DbShape> {
     supportThreads: [],
     supportMessages: [],
     savings: [],
+    njangis: [],
   };
 }
 
@@ -464,6 +470,7 @@ function withCollections(db: DbShape): DbShape {
     supportThreads: db.supportThreads || [],
     supportMessages: db.supportMessages || [],
     savings: db.savings || [],
+    njangis: db.njangis || [],
     adminInvites: db.adminInvites || [],
     settings: db.settings || {},
     vapid: db.vapid,
@@ -789,8 +796,20 @@ export function keepNewerUntouched(db: DbShape, origin: DbShape, base: DbShape):
   const baseTx = new Map(base.transactions.map((tx) => [tx.id, tx]));
   const originUsers = new Map(origin.users.map((u) => [u.id, u]));
   const baseUsers = new Map(base.users.map((u) => [u.id, u]));
+  const keepNewer = <T extends { id: string }>(mine: T[] | undefined, before: T[] | undefined, newer: T[] | undefined) => {
+    if (!mine) return mine;
+    const b = new Map((before || []).map((x) => [x.id, x]));
+    const n = new Map((newer || []).map((x) => [x.id, x]));
+    return mine.map((x) => {
+      const was = b.get(x.id);
+      const now = n.get(x.id);
+      return was && now && same(was, x) ? now : x;
+    });
+  };
   return {
     ...db,
+    savings: keepNewer(db.savings, origin.savings, base.savings),
+    njangis: keepNewer(db.njangis, origin.njangis, base.njangis),
     wallets: db.wallets.map((w) => {
       const before = originWallets.get(w.userId);
       const newer = baseWallets.get(w.userId);
@@ -1389,6 +1408,8 @@ const NON_REVERSIBLE_KINDS = new Set<string>([
   "savings_in",
   "savings_out",
   "penalty",
+  "njangi_pay",
+  "njangi_payout",
 ]);
 
 const OUTBOUND_REVERSAL_KINDS = new Set<string>([
