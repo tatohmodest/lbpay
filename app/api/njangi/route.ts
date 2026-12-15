@@ -17,11 +17,13 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   try {
     if (body.action === "join") {
-      const n = await joinNjangi(auth.user.id, String(body.code || ""));
+      const n = await joinNjangi(auth.user.id, String(body.code || ""), Number(body.hands || 1));
       return NextResponse.json({ ok: true, njangi: await njangiView(n, auth.user.id) });
     }
     const n = await createNjangi(auth.user.id, {
-      kind: body.kind === "together" ? "together" : "rotating",
+      kind: body.kind === "together" || body.kind === "bidding" ? body.kind : "rotating",
+      solidarity: Number(body.solidarity || 0),
+      hands: Number(body.hands || 1),
       rounds: Number(body.rounds) || undefined,
       name: String(body.name || ""),
       amount: Number(body.amount),

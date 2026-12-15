@@ -20,6 +20,58 @@ const FREQS: Array<{ id: NjangiFrequency; en: string; fr: string }> = [
   { id: "monthly", en: "Monthly", fr: "Chaque mois" },
 ];
 
+function kindLabel(kind: NjangiKind, L: (en: string, fr: string) => string) {
+  return kind === "together" ? L("Save together", "Épargne commune") : kind === "bidding" ? L("Bidding", "Enchères") : L("Take turns", "Chacun son tour");
+}
+
+function Choice<T extends string>({
+  value,
+  onChange,
+  options,
+  cols = 2,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: Array<{ id: T; title: string; hint?: string }>;
+  cols?: 2 | 3;
+}) {
+  return (
+    <div className={cn("grid gap-2", cols === 3 ? "grid-cols-3" : "grid-cols-2")}>
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          onClick={() => onChange(o.id)}
+          className={cn("rounded-2xl border px-3 py-2 text-left", value === o.id ? "border-ink bg-ink text-white" : "border-line")}
+        >
+          <span className="block text-sm font-bold">{o.title}</span>
+          {o.hint ? <span className={cn("block text-[11px] leading-4", value === o.id ? "text-white/80" : "text-muted")}>{o.hint}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function HandsPicker({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const L = useL();
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-sm font-semibold">{L("Hands", "Mains")}</span>
+      {[1, 2, 3].map((h) => (
+        <button
+          key={h}
+          type="button"
+          onClick={() => onChange(h)}
+          className={cn("h-9 w-9 rounded-full border text-sm font-bold", value === h ? "border-ink bg-ink text-white" : "border-line")}
+        >
+          {h}
+        </button>
+      ))}
+      <span className="text-[11px] leading-4 text-muted">{L("More hands: pay and collect more times", "Plus de mains : payer et recevoir plus de fois")}</span>
+    </div>
+  );
+}
+
 export default function NjangiHomePage() {
   const L = useL();
   const list = useNjangis();
@@ -30,15 +82,15 @@ export default function NjangiHomePage() {
     <MoneyPage
       title="Njangi"
       copy={L(
-        "Save together. Everyone pays the same share each round, one member takes the whole pot, until everyone has had a turn.",
-        "Épargnez ensemble. Chacun paie la même part à chaque tour, un membre prend toute la cagnotte, jusqu'à ce que tout le monde ait eu son tour.",
+        "Save together the way your group already does: take turns, bid for the pot, or all collect on one day.",
+        "Épargnez ensemble comme votre groupe le fait déjà : chacun son tour, enchères pour la cagnotte, ou tous le même jour.",
       )}
     >
       <div className="grid grid-cols-3 gap-2 text-center">
         {[
           { art: ACTION_ART.people, t: L("Gather your group", "Réunissez votre groupe") },
           { art: ACTION_ART.send, t: L("Pay your share from your wallet", "Payez votre part depuis le portefeuille") },
-          { art: ACTION_ART.receive, t: L("The pot lands on your turn", "La cagnotte arrive à votre tour") },
+          { art: ACTION_ART.receive, t: L("Collect by your group's rules", "Recevez selon vos règles") },
         ].map((s) => (
           <div key={s.t} className="rounded-[1.25rem] bg-white p-3 ring-1 ring-line/80">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -77,7 +129,6 @@ export default function NjangiHomePage() {
 function GroupCard({ n }: { n: NjangiView }) {
   const L = useL();
   const round = n.currentRound !== null ? n.rounds[n.currentRound] : null;
-  const myTurn = n.rounds.find((r) => r.beneficiaryId === n.me);
   const paidMine = n.members.find((m) => m.userId === n.me)?.paidThisRound;
   return (
     <Link href={`/wallet/njangi/${n.id}`} className="block rounded-[1.25rem] bg-white p-4 ring-1 ring-line/80 transition hover:ring-brand/40">
@@ -85,7 +136,7 @@ function GroupCard({ n }: { n: NjangiView }) {
         <div className="min-w-0">
           <p className="truncate font-bold">{n.name}</p>
           <p className="text-xs text-muted">
-            {formatXAF(n.share)} {L("each", "chacun")} · {L("every", "chaque")} {frequencyWord(n.frequency)} · {n.members.length}/{n.maxMembers}
+            {kindLabel(n.kind, L)} · {formatXAF(n.myPayment)} {L("every", "chaque")} {frequencyWord(n.frequency)} · {n.members.length}/{n.maxMembers}
           </p>
         </div>
         <span
@@ -107,15 +158,12 @@ function GroupCard({ n }: { n: NjangiView }) {
                 : L("Cancelled", "Annulée")}
         </span>
       </div>
-      {round && n.kind === "together" ? (
+      {round ? (
         <p className="mt-2 text-xs text-muted">
-          {L("Saving together", "Épargne commune")} · {L("collection day", "jour de collecte")} {formatDate(n.rounds[n.rounds.length - 1].dueAt)}
-        </p>
-      ) : round ? (
-        <p className="mt-2 text-xs text-muted">
-          {L("Round", "Tour")} {round.index + 1}: {round.beneficiaryId === n.me ? L("your turn", "votre tour") : round.beneficiary?.name} ·{" "}
-          {L("due", "échéance")} {formatDate(round.dueAt)}
-          {myTurn && round.beneficiaryId !== n.me ? ` · ${L("your turn", "votre tour")}: ${formatDate(myTurn.dueAt)}` : ""}
+          {L("Round", "Tour")} {round.index + 1}/{n.rounds.length} · {L("due", "échéance")} {formatDate(round.dueAt)}
+          {n.kind === "rotating" ? ` · ${round.beneficiaryId === n.me ? L("your turn", "votre tour") : round.beneficiary?.name}` : ""}
+          {n.kind === "bidding" ? ` · ${n.topBid ? `${L("top bid", "meilleure offre")} ${formatXAF(n.topBid.amount)}` : L("no bid yet", "pas encore d'offre")}` : ""}
+          {n.kind === "together" ? ` · ${L("collection day", "jour de collecte")} ${formatDate(n.rounds[n.rounds.length - 1].dueAt)}` : ""}
         </p>
       ) : null}
     </Link>
@@ -128,25 +176,32 @@ function JoinCard() {
   const notify = useNotify();
   const join = useJoinNjangi();
   const [code, setCode] = useState("");
+  const [hands, setHands] = useState(1);
   return (
-    <div className="flex gap-2 rounded-[1.25rem] bg-white p-3 ring-1 ring-line/80">
-      <Input
-        value={code}
-        onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))}
-        placeholder={L("Join with a code, e.g. K7P2QD", "Rejoindre avec un code, ex. K7P2QD")}
-        className="font-mono tracking-widest"
-      />
-      <Button
-        disabled={code.length !== 6 || join.isPending}
-        onClick={() =>
-          join.mutate(code, {
-            onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),
-            onError: (e) => notify.error(L("Couldn't join", "Impossible de rejoindre"), e.message),
-          })
-        }
-      >
-        {L("Join", "Rejoindre")}
-      </Button>
+    <div className="space-y-3 rounded-[1.25rem] bg-white p-3 ring-1 ring-line/80">
+      <div className="flex gap-2">
+        <Input
+          value={code}
+          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6))}
+          placeholder={L("Join with a code, e.g. K7P2QD", "Rejoindre avec un code, ex. K7P2QD")}
+          className="font-mono tracking-widest"
+        />
+        <Button
+          disabled={code.length !== 6 || join.isPending}
+          onClick={() =>
+            join.mutate(
+              { code, hands },
+              {
+                onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),
+                onError: (e) => notify.error(L("Couldn't join", "Impossible de rejoindre"), e.message),
+              },
+            )
+          }
+        >
+          {L("Join", "Rejoindre")}
+        </Button>
+      </div>
+      {code.length === 6 ? <HandsPicker value={hands} onChange={setHands} /> : null}
     </div>
   );
 }
@@ -156,117 +211,130 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
   const router = useRouter();
   const notify = useNotify();
   const create = useCreateNjangi();
+  const [kind, setKind] = useState<NjangiKind>("rotating");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("10000");
   const [members, setMembers] = useState("10");
   const [frequency, setFrequency] = useState<NjangiFrequency>("monthly");
   const [order, setOrder] = useState<NjangiOrder>("draw");
-  const [cover, setCover] = useState(true);
-  const [kind, setKind] = useState<NjangiKind>("rotating");
   const [rounds, setRounds] = useState("12");
+  const [cover, setCover] = useState(true);
+  const [fundOn, setFundOn] = useState(false);
+  const [solidarity, setSolidarity] = useState("500");
+  const [hands, setHands] = useState(1);
 
   const a = Math.max(0, Number(amount) || 0);
-  const rCount = Math.max(0, Number(rounds) || 0);
-  const together = kind === "together";
   const m = Math.max(0, Number(members) || 0);
+  const rCount = Math.max(0, Number(rounds) || 0);
   const extra = cover ? cashOutCover(a) : 0;
+  const fund = fundOn ? Math.max(0, Number(solidarity) || 0) : 0;
+  const maxFund = Math.floor(a * NJANGI.maxSolidarityShare);
+  const perHand = a + extra + fund;
 
   return (
     <div className="space-y-4 rounded-[1.5rem] bg-white p-5 ring-1 ring-line/80">
-      <div className="grid grid-cols-2 gap-2">
-        {(
-          [
-            { id: "rotating", en: "Take turns", fr: "Chacun son tour", hint: L("One member takes the whole pot each round", "Un membre prend toute la cagnotte à chaque tour") },
-            { id: "together", en: "Save together", fr: "Épargner ensemble", hint: L("Everyone collects their savings on the same day", "Chacun récupère son épargne le même jour") },
-          ] as const
-        ).map((k) => (
-          <button
-            key={k.id}
-            type="button"
-            onClick={() => setKind(k.id)}
-            className={cn("rounded-2xl border px-3 py-2 text-left", kind === k.id ? "border-brand bg-brand text-white" : "border-line")}
-          >
-            <span className="block text-sm font-bold">{L(k.en, k.fr)}</span>
-            <span className={cn("block text-[11px]", kind === k.id ? "text-white/85" : "text-muted")}>{k.hint}</span>
-          </button>
-        ))}
-      </div>
+      <p className="text-sm font-bold">{L("What kind of njangi?", "Quel type de njangi ?")}</p>
+      <Choice<NjangiKind>
+        value={kind}
+        onChange={setKind}
+        cols={3}
+        options={[
+          { id: "rotating", title: L("Take turns", "Chacun son tour"), hint: L("One member takes the whole pot each round", "Un membre prend toute la cagnotte à chaque tour") },
+          { id: "bidding", title: L("Bidding", "Enchères"), hint: L("Bid to collect early; the bid is shared", "Enchérir pour recevoir tôt ; l'offre est partagée") },
+          { id: "together", title: L("Save together", "Épargne commune"), hint: L("Everyone collects on the same day", "Tous reçoivent le même jour") },
+        ]}
+      />
       <Field label={L("Name", "Nom")}>
         <Input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} placeholder={L("Family njangi", "Njangi de la famille")} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label={L("Share per round (XAF)", "Part par tour (XAF)")}>
+        <Field label={L("Share per hand (XAF)", "Part par main (XAF)")}>
           <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value.replace(/\D/g, ""))} />
         </Field>
         <Field label={L("Members", "Membres")}>
           <Input inputMode="numeric" value={members} onChange={(e) => setMembers(e.target.value.replace(/\D/g, ""))} />
         </Field>
       </div>
-      <div className="grid grid-cols-3 gap-2">
-        {FREQS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setFrequency(f.id)}
-            className={cn("rounded-2xl border px-2 py-2 text-xs font-semibold", frequency === f.id ? "border-ink bg-ink text-white" : "border-line")}
-          >
-            {L(f.en, f.fr)}
-          </button>
-        ))}
-      </div>
-      {together ? (
-        <Field label={L(`How many rounds before collection day`, `Nombre de tours avant le jour de collecte`)}>
+      <Choice<NjangiFrequency> value={frequency} onChange={setFrequency} cols={3} options={FREQS.map((f) => ({ id: f.id, title: L(f.en, f.fr) }))} />
+
+      {kind === "together" ? (
+        <Field label={L("How many rounds before collection day", "Nombre de tours avant le jour de collecte")}>
           <Input inputMode="numeric" value={rounds} onChange={(e) => setRounds(e.target.value.replace(/\D/g, ""))} />
         </Field>
       ) : null}
-      <div className={cn("grid grid-cols-2 gap-2", together && "hidden")}>
-        {(
-          [
-            { id: "draw", en: "Fair draw", fr: "Tirage au sort", hint: L("LBPay draws the order when you start", "LBPay tire l'ordre au démarrage") },
-            { id: "join", en: "Join order", fr: "Ordre d'arrivée", hint: L("First to join collects first", "Le premier inscrit reçoit en premier") },
-          ] as const
-        ).map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            onClick={() => setOrder(o.id)}
-            className={cn("rounded-2xl border px-3 py-2 text-left", order === o.id ? "border-ink bg-ink text-white" : "border-line")}
-          >
-            <span className="block text-sm font-bold">{L(o.en, o.fr)}</span>
-            <span className={cn("block text-[11px]", order === o.id ? "text-white/80" : "text-muted")}>{o.hint}</span>
-          </button>
-        ))}
-      </div>
+      {kind === "rotating" ? (
+        <Choice<NjangiOrder>
+          value={order}
+          onChange={setOrder}
+          cols={3}
+          options={[
+            { id: "draw", title: L("Fair draw", "Tirage"), hint: L("Drawn when you start", "Tiré au démarrage") },
+            { id: "join", title: L("Join order", "Ordre d'arrivée"), hint: L("First in, first paid", "Premier inscrit, premier servi") },
+            { id: "manual", title: L("I set it", "Je le fixe"), hint: L("You arrange the turns", "Vous ordonnez les tours") },
+          ]}
+        />
+      ) : null}
+      {kind === "bidding" ? (
+        <p className="rounded-2xl bg-paper p-3 text-xs leading-5 text-muted">
+          {L(
+            "Each round, members who haven't collected yet bid. The highest bid takes the pot minus the bid, and the bid is shared among everyone else. No bids: a fair draw. Bids are capped at 30% of the pot.",
+            "À chaque tour, les membres qui n'ont pas encore reçu font une offre. La meilleure offre prend la cagnotte moins l'offre, partagée entre les autres. Sans offre : tirage au sort. Offre maximale : 30 % de la cagnotte.",
+          )}
+        </p>
+      ) : null}
+
+      <HandsPicker value={hands} onChange={setHands} />
+
       <label className="flex items-start gap-3 rounded-2xl bg-brand-soft p-3 text-sm">
         <input type="checkbox" className="mt-1" checked={cover} onChange={(e) => setCover(e.target.checked)} />
         <span>
           <span className="font-bold">{L("Cover the cash-out", "Couvrir le retrait")}</span>
           <span className="block text-muted">
             {L(
-              together
-                ? `Each member adds ${formatXAF(cashOutCover(a))} a round, so on collection day they can send their savings to MTN or Orange and still get ${formatXAF(a * rCount)}.`
-                : `Each member adds ${formatXAF(cashOutCover(a))}, so whoever collects can send the whole pot to MTN or Orange and still get ${formatXAF(a * m)}.`,
-              together
-                ? `Chaque membre ajoute ${formatXAF(cashOutCover(a))} par tour, pour envoyer son épargne vers MTN ou Orange le jour de collecte et toucher ${formatXAF(a * rCount)}.`
-                : `Chaque membre ajoute ${formatXAF(cashOutCover(a))}, pour que celui qui reçoit puisse envoyer toute la cagnotte vers MTN ou Orange et toucher ${formatXAF(a * m)}.`,
+              `Each hand adds ${formatXAF(cashOutCover(a))}, so whoever collects can send it all to MTN or Orange and still get the full amount.`,
+              `Chaque main ajoute ${formatXAF(cashOutCover(a))}, pour que celui qui reçoit envoie tout vers MTN ou Orange et touche le montant complet.`,
             )}
           </span>
         </span>
       </label>
+      <label className="flex items-start gap-3 rounded-2xl bg-paper p-3 text-sm">
+        <input type="checkbox" className="mt-1" checked={fundOn} onChange={(e) => setFundOn(e.target.checked)} />
+        <span className="flex-1">
+          <span className="font-bold">{L("Solidarity fund (caisse de secours)", "Caisse de secours")}</span>
+          <span className="block text-muted">
+            {L(
+              "A small extra each round for members' emergencies. You give from it with a reason everyone sees; what's left is shared at the end.",
+              "Un petit supplément à chaque tour pour les urgences des membres. Vous donnez avec une raison visible de tous ; le reste est partagé à la fin.",
+            )}
+          </span>
+          {fundOn ? (
+            <span className="mt-2 flex items-center gap-2">
+              <Input inputMode="numeric" value={solidarity} onChange={(e) => setSolidarity(e.target.value.replace(/\D/g, ""))} className="w-32" />
+              <span className="text-xs text-muted">
+                XAF {L("per hand per round, up to", "par main et par tour, jusqu'à")} {formatXAF(maxFund)}
+              </span>
+            </span>
+          ) : null}
+        </span>
+      </label>
+
       <div className="rounded-2xl bg-paper p-3 text-sm">
         <p>
-          {L("Each member pays", "Chaque membre paie")} <b>{formatXAF(a + extra)}</b> {L("every", "chaque")} {frequencyWord(frequency)}.
+          {L("Each hand pays", "Chaque main paie")} <b>{formatXAF(perHand)}</b> {L("every", "chaque")} {frequencyWord(frequency)}
+          {hands > 1 ? (
+            <>
+              {" "}
+              · {L("you pay", "vous payez")} <b>{formatXAF(perHand * hands)}</b>
+            </>
+          ) : null}
+          .
         </p>
-        {together ? (
-          <p>
-            {L("On collection day each member gets", "Le jour de collecte, chaque membre reçoit")} <b>{formatXAF((a + extra) * rCount)}</b>{" "}
-            {L(`after ${rCount} rounds`, `après ${rCount} tours`)}. {L("Paying shares between LBPay wallets is free.", "Payer sa part entre portefeuilles LBPay est gratuit.")}
-          </p>
-        ) : (
-          <p>
-            {L("Each turn collects", "Chaque tour reçoit")} <b>{formatXAF((a + extra) * m)}</b>. {L("Paying shares between LBPay wallets is free.", "Payer sa part entre portefeuilles LBPay est gratuit.")}
-          </p>
-        )}
+        <p>
+          {kind === "together"
+            ? `${L("On collection day each hand gets", "Le jour de collecte, chaque main reçoit")} ${formatXAF((a + extra) * rCount)}.`
+            : `${L("Full pot each round", "Cagnotte complète à chaque tour")}: ${formatXAF((a + extra) * m)}${L(" with one hand each", " avec une main chacun")}.`}{" "}
+          {L("Paying between LBPay wallets is free.", "Payer entre portefeuilles LBPay est gratuit.")}
+        </p>
       </div>
       <div className="flex gap-2">
         <Button variant="secondary" onClick={onCancel}>
@@ -274,10 +342,28 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
         </Button>
         <Button
           className="flex-1"
-          disabled={create.isPending || name.trim().length < 2 || a < NJANGI.minAmount || m < NJANGI.minMembers || (together && rCount < 1)}
+          disabled={
+            create.isPending ||
+            name.trim().length < 2 ||
+            a < NJANGI.minAmount ||
+            m < NJANGI.minMembers ||
+            (kind === "together" && rCount < 1) ||
+            fund > maxFund
+          }
           onClick={() =>
             create.mutate(
-              { kind, rounds: together ? rCount : undefined, name, amount: a, frequency, maxMembers: m, order, coverCashOut: cover },
+              {
+                kind,
+                rounds: kind === "together" ? rCount : undefined,
+                name,
+                amount: a,
+                frequency,
+                maxMembers: m,
+                order,
+                coverCashOut: cover,
+                solidarity: fund,
+                hands,
+              },
               {
                 onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),
                 onError: (e) => notify.error(L("Couldn't create", "Création impossible"), e.message),

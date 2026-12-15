@@ -1,63 +1,89 @@
 import { FEE_RATES, feeOn } from "@/lib/fees";
 
 /**
- * Njangi (tontine): a group pays the same amount every round and one member
- * takes the whole pot, in turn, until everyone has had a turn. LBPay holds each
- * round's money until everyone has paid, then pays it to that round's member.
+ * Njangi (tontine): a group pays a set share every round. LBPay holds the money
+ * and pays it out by the group's own rules. The ways Cameroonian groups run it:
+ *
+ * - rotating ("take turns"): one member takes the whole pot each round, in an
+ *   order set by a fair draw, by join order, or by the organiser.
+ * - bidding ("tontine à enchères"): each round, members who have not collected yet
+ *   bid to take the pot early. The highest bid wins the pot minus the bid, and the
+ *   bid is shared among the other members.
+ * - together ("tontine d'épargne"): everyone saves every round and all collect
+ *   their own savings on the same collection day.
+ *
+ * Any kind can add:
+ * - hands: a member can hold 2 or 3 places, paying and collecting that many times;
+ * - a solidarity fund ("caisse de secours"): a small extra each round for members'
+ *   emergencies, given by the organiser; what is left is shared at the end;
+ * - cash-out cover: 2.5% more so whoever collects can send it all to MoMo in full.
  */
 export type NjangiFrequency = "weekly" | "biweekly" | "monthly";
-export type NjangiOrder = "draw" | "join";
+export type NjangiOrder = "draw" | "join" | "manual";
 export type NjangiStatus = "forming" | "running" | "completed" | "cancelled";
-/**
- * rotating: one member takes the whole pot each round, in turn.
- * together: everyone saves each round and all collect their own savings on the same end date.
- */
-export type NjangiKind = "rotating" | "together";
+export type NjangiKind = "rotating" | "bidding" | "together";
 
 export const NJANGI = {
   minAmount: 1_000,
   maxAmount: 1_000_000,
   minMembers: 2,
   maxMembers: 50,
+  maxHands: 3,
   /** A save-together njangi runs for this many rounds at most. */
   maxRounds: 60,
+  /** A bid can be at most this share of the pot. */
+  maxBidShare: 0.3,
+  /** The solidarity extra can be at most this share of the share. */
+  maxSolidarityShare: 0.2,
 } as const;
 
-export type NjangiMember = { userId: string; joinedAt: string };
+export type NjangiMember = { userId: string; joinedAt: string; hands?: number };
+export type NjangiBid = { userId: string; amount: number; at: string };
 
 export type NjangiRound = {
   index: number;
   dueAt: string;
-  /** Who collects this round; empty in a save-together njangi. */
+  /** Who collects this round. Empty until decided (bidding) or always (save together). */
   beneficiaryId: string;
   /** Members who have paid their share this round. */
   paid: string[];
   paidOutAt?: string;
   paidOutAmount?: number;
+  /** Bidding only. */
+  bids?: NjangiBid[];
+  /** Bidding only: the winning bid, shared among the other members. */
+  winningBid?: number;
 };
+
+export type NjangiFundMove = { at: string; userId: string; amount: number; note: string };
 
 export type Njangi = {
   id: string;
   code: string;
   name: string;
   ownerId: string;
-  /** Missing on njangis made before save-together existed: those take turns. */
+  /** Missing on early njangis: those take turns. */
   kind?: NjangiKind;
   /** Save-together only: how many rounds before everyone collects. */
   roundsPlanned?: number;
   /** Save-together only: what each member has put in so far. */
   saved?: Record<string, number>;
-  /** What each member puts in every round, before any cash-out cover. */
+  /** What one hand puts into the pot every round, before any cash-out cover. */
   amount: number;
-  /** Each member adds a little so whoever collects can cash the pot out to MoMo in full. */
   coverCashOut: boolean;
+  /** Extra per hand per round into the solidarity fund (0 = no fund). */
+  solidarity?: number;
+  fund?: number;
+  fundLog?: NjangiFundMove[];
   frequency: NjangiFrequency;
   maxMembers: number;
   order: NjangiOrder;
+  /** Organiser-set order (order "manual"): user ids, a member once per hand. */
+  manualOrder?: string[];
   members: NjangiMember[];
   status: NjangiStatus;
   rounds: NjangiRound[];
-  /** Money held for the current round. */
+  /** Money held for the current round's pot (not the fund). */
   pot: number;
   createdAt: string;
   startedAt?: string;
@@ -68,19 +94,69 @@ export function frequencyWord(f: NjangiFrequency) {
   return f === "weekly" ? "week" : f === "biweekly" ? "two weeks" : "month";
 }
 
-/** Extra per member that pays the 2.5% Mobile Money cash-out on the whole pot. */
+export function kindOf(n: Pick<Njangi, "kind">): NjangiKind {
+  return n.kind === "together" || n.kind === "bidding" ? n.kind : "rotating";
+}
+
+export function handsOf(m: Pick<NjangiMember, "hands">) {
+  return Math.min(NJANGI.maxHands, Math.max(1, Math.floor(m.hands || 1)));
+}
+
+export function totalHands(n: Pick<Njangi, "members">) {
+  return n.members.reduce((s, m) => s + handsOf(m), 0);
+}
+
+/** Extra per hand that pays the 2.5% Mobile Money cash-out on what is collected. */
 export function cashOutCover(amount: number) {
   return feeOn(amount, FEE_RATES.withdraw);
 }
 
-/** What one member pays each round. */
+/** What one hand puts into the pot each round (share plus any cover). */
 export function shareOf(n: Pick<Njangi, "amount" | "coverCashOut">) {
   return n.amount + (n.coverCashOut ? cashOutCover(n.amount) : 0);
 }
 
-/** The pot the round's member receives when everyone has paid. */
-export function potOf(n: Pick<Njangi, "amount" | "coverCashOut">, members: number) {
-  return shareOf(n) * members;
+/** What one hand pays each round, solidarity fund included. */
+export function handPayment(n: Pick<Njangi, "amount" | "coverCashOut" | "solidarity">) {
+  return shareOf(n) + (n.solidarity || 0);
+}
+
+/** What a member pays each round. */
+export function memberPayment(n: Pick<Njangi, "amount" | "coverCashOut" | "solidarity">, m: Pick<NjangiMember, "hands">) {
+  return handPayment(n) * handsOf(m);
+}
+
+/** The full pot of one round when everyone has paid. */
+export function potOf(n: Pick<Njangi, "amount" | "coverCashOut" | "members">) {
+  return shareOf(n) * totalHands(n);
+}
+
+export function maxBidOf(n: Pick<Njangi, "amount" | "coverCashOut" | "members">) {
+  return Math.floor(potOf(n) * NJANGI.maxBidShare);
+}
+
+/** Each member once per hand, in join order. */
+export function slotsOf(n: Pick<Njangi, "members">) {
+  return n.members.flatMap((m) => Array.from({ length: handsOf(m) }, () => m.userId));
+}
+
+/** How many times a member has collected so far (rotating and bidding). */
+export function collectedCount(n: Pick<Njangi, "rounds">, userId: string) {
+  return n.rounds.filter((r) => r.paidOutAt && r.beneficiaryId === userId).length;
+}
+
+/** Bidding: who may still bid this round (has hands not yet collected). */
+export function canBid(n: Pick<Njangi, "rounds" | "members">, userId: string) {
+  const m = n.members.find((x) => x.userId === userId);
+  return Boolean(m) && collectedCount(n, userId) < handsOf(m!);
+}
+
+/** The same multiset of ids, in any order. */
+export function isPermutation(a: string[], b: string[]) {
+  if (a.length !== b.length) return false;
+  const x = [...a].sort();
+  const y = [...b].sort();
+  return x.every((v, i) => v === y[i]);
 }
 
 export function addPeriod(iso: string, f: NjangiFrequency) {
@@ -94,7 +170,7 @@ export function addPeriod(iso: string, f: NjangiFrequency) {
 export function buildRounds(order: string[], startIso: string, f: NjangiFrequency): NjangiRound[] {
   let due = addPeriod(startIso, f);
   return order.map((beneficiaryId, index) => {
-    const round = { index, dueAt: due, beneficiaryId, paid: [] as string[] };
+    const round: NjangiRound = { index, dueAt: due, beneficiaryId, paid: [] };
     due = addPeriod(due, f);
     return round;
   });
@@ -110,12 +186,13 @@ export function shuffled<T>(items: T[], random: (maxExclusive: number) => number
   return out;
 }
 
-export function kindOf(n: Pick<Njangi, "kind">): NjangiKind {
-  return n.kind === "together" ? "together" : "rotating";
-}
-
 export function currentRound(n: Pick<Njangi, "rounds">) {
   return n.rounds.find((r) => !r.paidOutAt) || null;
+}
+
+/** Highest bid; on a tie, the earliest. */
+export function topBid(round: Pick<NjangiRound, "bids">) {
+  return [...(round.bids || [])].sort((a, b) => b.amount - a.amount || +new Date(a.at) - +new Date(b.at))[0] || null;
 }
 
 export type NjangiInput = {
@@ -128,11 +205,15 @@ export type NjangiInput = {
   maxMembers: number;
   order: NjangiOrder;
   coverCashOut: boolean;
+  solidarity?: number;
+  /** The organiser's own hands. */
+  hands?: number;
 };
 
 export function validateNjangiInput(input: Partial<NjangiInput>): string {
   const name = String(input.name || "").trim();
   if (name.length < 2 || name.length > 40) return "Give the njangi a name (2 to 40 characters).";
+  if (input.kind && !["rotating", "bidding", "together"].includes(input.kind)) return "Pick a kind of njangi.";
   const amount = Number(input.amount);
   if (!Number.isInteger(amount) || amount < NJANGI.minAmount) return `Each share must be at least ${NJANGI.minAmount.toLocaleString("en-US")} XAF.`;
   if (amount > NJANGI.maxAmount) return `Each share can be at most ${NJANGI.maxAmount.toLocaleString("en-US")} XAF.`;
@@ -141,6 +222,12 @@ export function validateNjangiInput(input: Partial<NjangiInput>): string {
   if (!Number.isInteger(max) || max < NJANGI.minMembers || max > NJANGI.maxMembers) {
     return `A njangi has ${NJANGI.minMembers} to ${NJANGI.maxMembers} members.`;
   }
+  const hands = Number(input.hands ?? 1);
+  if (!Number.isInteger(hands) || hands < 1 || hands > NJANGI.maxHands) return `Each member holds 1 to ${NJANGI.maxHands} hands.`;
+  const solidarity = Number(input.solidarity || 0);
+  if (!Number.isInteger(solidarity) || solidarity < 0 || solidarity > Math.floor(amount * NJANGI.maxSolidarityShare)) {
+    return `The solidarity fund extra can be 0 to ${Math.floor(amount * NJANGI.maxSolidarityShare).toLocaleString("en-US")} XAF a round.`;
+  }
   if (input.kind === "together") {
     const rounds = Number(input.rounds);
     if (!Number.isInteger(rounds) || rounds < 1 || rounds > NJANGI.maxRounds) {
@@ -148,6 +235,6 @@ export function validateNjangiInput(input: Partial<NjangiInput>): string {
     }
     return "";
   }
-  if (!["draw", "join"].includes(String(input.order))) return "Pick how the order is set.";
+  if (input.kind !== "bidding" && !["draw", "join", "manual"].includes(String(input.order))) return "Pick how the order is set.";
   return "";
 }

@@ -9,7 +9,7 @@ test("the cash-out cover pays the withdrawal fee on the whole pot", () => {
   assert.equal(cashOutCover(50_000), 1_250);
   const n = { amount: 50_000, coverCashOut: true };
   assert.equal(shareOf(n), 51_250);
-  const pot = potOf(n, 10);
+  const pot = potOf({ ...n, members: Array.from({ length: 10 }, (_, i) => ({ userId: `m${i}`, joinedAt: "" })) });
   // Withdrawing 500,000 costs 2.5% = 12,500 on top: exactly what the cover collected.
   assert.equal(pot, 500_000 + 500_000 * 0.025);
   assert.equal(shareOf({ amount: 50_000, coverCashOut: false }), 50_000);
@@ -96,4 +96,77 @@ test("save together: everyone pays each round and all collect their own savings 
   assert.equal(after.wallets.find((w) => w.userId === "u1")!.balance, b1);
   assert.equal(after.wallets.find((w) => w.userId === "u3")!.balance, b3);
   assert.equal(after.njangis!.find((x) => x.id === n.id)!.pot, 0);
+});
+
+async function people(prefix: string, count: number, balance = 1_000_000) {
+  const { getDb, saveDb } = await import("./db");
+  const db = await getDb();
+  const out: string[] = [];
+  for (let i = 1; i <= count; i++) {
+    const id = `${prefix}${i}`;
+    out.push(id);
+    db.users.push({
+      id, name: id, lbpayId: id, email: `${id}@x.cm`, phone: "", avatar: "", passwordHash: "", pinHash: null,
+      emailVerified: true, kycStatus: "verified", roles: ["personal"], status: "active",
+      kyc: { personal: "verified", business: "unverified", developer: "unverified" }, createdAt: new Date().toISOString(),
+    });
+    db.wallets.push({ userId: id, balance });
+  }
+  await saveDb(db);
+  return out;
+}
+
+async function balances(idsList: string[]) {
+  const { getDb } = await import("./db");
+  const db = await getDb();
+  return Object.fromEntries(idsList.map((id) => [id, db.wallets.find((w) => w.userId === id)!.balance]));
+}
+
+test("bidding: the highest bid collects the pot minus the bid, shared among the others", async () => {
+  const nj = await import("./njangi");
+  const [a, b, c] = await people("bid", 3);
+  const n = await nj.createNjangi(a, { kind: "bidding", name: "Market women", amount: 10_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false });
+  await nj.joinNjangi(b, n.code);
+  await nj.joinNjangi(c, n.code);
+  await nj.startNjangi(a, n.id);
+  const start = await balances([a, b, c]);
+  for (const id of [a, b, c]) await nj.payShare(id, n.id); // pot 30,000, waits for bidding
+  await nj.placeBid(b, n.id, 2_000);
+  await assert.rejects(nj.placeBid(c, n.id, 2_000), /more than/);
+  await nj.placeBid(c, n.id, 3_000);
+  await assert.rejects(nj.placeBid(a, n.id, 20_000), /highest bid allowed/);
+  const r = await nj.releaseRound(a, n.id);
+  assert.equal(r.paidOut.beneficiaryId, c);
+  const end = await balances([a, b, c]);
+  // c paid 10,000, collects 30,000 - 3,000; a and b each get 1,500 of the bid back.
+  assert.equal(end[c] - start[c], -10_000 + 27_000);
+  assert.equal(end[a] - start[a], -10_000 + 1_500);
+  assert.equal(end[b] - start[b], -10_000 + 1_500);
+  await assert.rejects(nj.placeBid(c, n.id, 500), /already collected/);
+});
+
+test("hands and the solidarity fund: two hands pay and collect twice; the fund helps, then is shared", async () => {
+  const nj = await import("./njangi");
+  const [a, b] = await people("hand", 2);
+  const n = await nj.createNjangi(a, { kind: "rotating", name: "Two hands", amount: 10_000, frequency: "monthly", maxMembers: 2, order: "join", coverCashOut: false, solidarity: 1_000, hands: 2 });
+  await nj.joinNjangi(b, n.code, 1);
+  await nj.setOrder(a, n.id, [b, a, a]);
+  await assert.rejects(nj.setOrder(a, n.id, [b, a]), /once per hand/);
+  const s = await nj.startNjangi(a, n.id);
+  assert.deepEqual(s.njangi.rounds.map((r) => r.beneficiaryId), [b, a, a]);
+  const start = await balances([a, b]);
+  await nj.payShare(a, n.id); // 2 hands x (10,000 + 1,000)
+  const r1 = await nj.payShare(b, n.id);
+  assert.equal(r1.paidOut?.beneficiaryId, b);
+  assert.equal(r1.paidOut?.amount, 30_000);
+  assert.equal(r1.njangi.fund, 3_000);
+  await nj.grantFromFund(a, n.id, b, 1_000, "Hospital bill");
+  await assert.rejects(nj.grantFromFund(b, n.id, b, 1_000, "Again"), /organiser/);
+  for (const _ of [1, 2]) {
+    await nj.payShare(a, n.id);
+    await nj.payShare(b, n.id);
+  }
+  const end = await balances([a, b]);
+  // Everyone gets back what went in: 3 rounds x 33,000 = 99,000 out, 90,000 pots + 9,000 fund.
+  assert.equal(end[a] - start[a] + (end[b] - start[b]), 0);
 });

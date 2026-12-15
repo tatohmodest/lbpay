@@ -3,11 +3,15 @@ import { requireActiveUser } from "@/lib/server/guard";
 import { pinFailResponse, verifyUserPin } from "@/lib/server/pin";
 import {
   getNjangi,
+  grantFromFund,
   isNjangiError,
   leaveNjangi,
   njangiView,
   payShare,
+  placeBid,
   releaseRound,
+  setHands,
+  setOrder,
   startNjangi,
 } from "@/lib/server/njangi";
 
@@ -25,12 +29,23 @@ export async function GET(_request: Request, ctx: Ctx) {
   return NextResponse.json({ njangi: await njangiView(n, auth.user.id) });
 }
 
-/** { action: "start" | "leave" | "release" } or { action: "pay", pin }. */
+/**
+ * { action: "start" | "leave" | "release" }, { action: "pay", pin }, { action: "bid", amount },
+ * { action: "hands", hands }, { action: "order", order }, { action: "grant", to, amount, note, pin }.
+ */
 export async function POST(request: Request, ctx: Ctx) {
   const auth = await requireActiveUser();
   if (auth.error || !auth.user) return auth.error!;
   const { id } = await ctx.params;
-  const body = (await request.json().catch(() => ({}))) as { action?: string; pin?: string };
+  const body = (await request.json().catch(() => ({}))) as {
+    action?: string;
+    pin?: string;
+    amount?: number;
+    hands?: number;
+    order?: unknown;
+    to?: string;
+    note?: string;
+  };
   try {
     if (body.action === "pay") {
       const pin = await verifyUserPin(auth.user, String(body.pin || ""));
@@ -38,6 +53,22 @@ export async function POST(request: Request, ctx: Ctx) {
       const r = await payShare(auth.user.id, id);
       return NextResponse.json({ ok: true, balance: r.balance, paidOut: r.paidOut, njangi: await njangiView(r.njangi, auth.user.id) });
     }
+    if (body.action === "grant") {
+      // Money leaves the group fund: the organiser confirms with their PIN.
+      const pin = await verifyUserPin(auth.user, String(body.pin || ""));
+      if (!pin.ok) return pinFailResponse(pin);
+      const n = await grantFromFund(auth.user.id, id, String(body.to || ""), Number(body.amount), String(body.note || ""));
+      return NextResponse.json({ ok: true, njangi: await njangiView(n, auth.user.id) });
+    }
+    const simple =
+      body.action === "bid"
+        ? await placeBid(auth.user.id, id, Number(body.amount))
+        : body.action === "hands"
+          ? await setHands(auth.user.id, id, Number(body.hands))
+          : body.action === "order"
+            ? await setOrder(auth.user.id, id, Array.isArray(body.order) ? body.order.map(String) : [])
+            : null;
+    if (simple) return NextResponse.json({ ok: true, njangi: await njangiView(simple, auth.user.id) });
     const r =
       body.action === "start"
         ? await startNjangi(auth.user.id, id)
