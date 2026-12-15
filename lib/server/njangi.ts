@@ -4,7 +4,12 @@ import { withLedgerLock } from "@/lib/server/ledger-lock";
 import { uid } from "@/lib/format";
 import {
   NJANGI,
+  TRUST,
   buildRounds,
+  cleanGeo,
+  cleanResidence,
+  protectOrder,
+  validateResidence,
   canBid,
   collectedCount,
   currentRound,
@@ -21,6 +26,8 @@ import {
   validateNjangiInput,
   type Njangi,
   type NjangiInput,
+  type NjangiResidence,
+  type NjangiTrust,
 } from "@/lib/njangi";
 
 type Db = Awaited<ReturnType<typeof getDb>>;
@@ -94,10 +101,50 @@ const forming = (n: Njangi) => {
   if (n.status !== "forming") fail("This njangi has already started.");
 };
 
+/** Njangi needs a verified identity: members trust each other with real money. */
+function requireKyc(db: Db, userId: string) {
+  const user = db.users.find((u) => u.id === userId);
+  if (user?.kyc?.personal !== "verified") {
+    fail("Njangi is for verified members. Verify your identity first: Profile → Verify identity.");
+  }
+}
+
+/** A member's record across every njangi they were in. */
+export function trustOf(db: Db, userId: string): NjangiTrust {
+  const user = db.users.find((u) => u.id === userId);
+  let roundsDue = 0;
+  let roundsPaid = 0;
+  let missedAfterCollecting = 0;
+  let completed = 0;
+  for (const n of db.njangis || []) {
+    if (!n.members.some((m) => m.userId === userId)) continue;
+    if (n.status === "completed") completed += 1;
+    let collected = false;
+    for (const r of n.rounds) {
+      if (!r.paidOutAt) continue;
+      roundsDue += 1;
+      if (r.paid.includes(userId)) roundsPaid += 1;
+      else if (collected) missedAfterCollecting += 1;
+      if (r.beneficiaryId === userId) collected = true;
+    }
+  }
+  const onTime = roundsDue ? roundsPaid / roundsDue : null;
+  return {
+    kycVerified: user?.kyc?.personal === "verified",
+    accountDays: user ? Math.floor((Date.now() - +new Date(user.createdAt)) / 86_400_000) : 0,
+    completed,
+    roundsDue,
+    roundsPaid,
+    missedAfterCollecting,
+    onTime,
+    proven: roundsDue >= TRUST.minRounds && (onTime ?? 0) >= TRUST.minOnTime && missedAfterCollecting === 0,
+  };
+}
+
 export async function myNjangis(userId: string) {
   const db = await getDb();
   return (db.njangis || [])
-    .filter((n) => n.members.some((m) => m.userId === userId))
+    .filter((n) => n.members.some((m) => m.userId === userId) || (n.requests || []).some((q) => q.userId === userId))
     .sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
 }
 
@@ -106,11 +153,12 @@ export async function getNjangi(id: string) {
   return (db.njangis || []).find((n) => n.id === id) || null;
 }
 
-export async function createNjangi(ownerId: string, input: NjangiInput) {
-  const problem = validateNjangiInput(input);
+export async function createNjangi(ownerId: string, input: NjangiInput, residence?: Partial<NjangiResidence>, geo?: unknown) {
+  const problem = validateNjangiInput(input) || validateResidence(residence);
   if (problem) fail(problem);
   return withLedgerLock(async () => {
     const db = await getDb();
+    requireKyc(db, ownerId);
     const taken = new Set((db.njangis || []).map((n) => n.code));
     let code = newCode();
     while (taken.has(code)) code = newCode();
@@ -131,7 +179,10 @@ export async function createNjangi(ownerId: string, input: NjangiInput) {
       frequency: input.frequency,
       maxMembers: Number(input.maxMembers),
       order: kind === "rotating" ? input.order : "join",
-      members: [{ userId: ownerId, joinedAt: now, hands: Number(input.hands || 1) }],
+      members: [{ userId: ownerId, joinedAt: now, hands: Number(input.hands || 1), residence: cleanResidence(residence!), geo: cleanGeo(geo) }],
+      requests: [],
+      approveJoins: input.approveJoins !== false,
+      protectEarly: input.protectEarly !== false,
       status: "forming",
       rounds: [],
       pot: 0,
@@ -143,20 +194,57 @@ export async function createNjangi(ownerId: string, input: NjangiInput) {
   });
 }
 
-export async function joinNjangi(userId: string, code: string, hands = 1) {
+export async function joinNjangi(userId: string, code: string, hands = 1, residence?: Partial<NjangiResidence>, geo?: unknown) {
   if (!Number.isInteger(hands) || hands < 1 || hands > NJANGI.maxHands) fail(`Pick 1 to ${NJANGI.maxHands} hands.`);
+  const problem = validateResidence(residence);
+  if (problem) fail(problem);
   return withLedgerLock(async () => {
     const db = await getDb();
+    requireKyc(db, userId);
     const n = (db.njangis || []).find((x) => x.code === code.trim().toUpperCase()) || fail("No njangi has that code. Check it with the person who invited you.");
     if (n.members.some((m) => m.userId === userId)) return n;
     forming(n);
     if (n.members.length >= n.maxMembers) fail("This njangi is full.");
-    n.members.push({ userId, joinedAt: new Date().toISOString(), hands });
+    const entry = { userId, joinedAt: new Date().toISOString(), hands, residence: cleanResidence(residence!), geo: cleanGeo(geo) };
+    const who = db.users.find((u) => u.id === userId)?.name || "Someone";
+    if (n.approveJoins !== false) {
+      // The organiser sees the request with the person's record and address, then decides.
+      n.requests = [...(n.requests || []).filter((q) => q.userId !== userId), { ...entry, requestedAt: entry.joinedAt }];
+      await saveDb(db);
+      void notify([n.ownerId], "Njangi join request", `${who} asks to join ${n.name}. Check their profile and accept or decline.`, url(n));
+      return n;
+    }
+    n.members.push(entry);
     n.manualOrder = undefined; // the organiser re-sets it with the new member
     await saveDb(db);
-    void notify([n.ownerId], "New njangi member", `Someone joined ${n.name}. ${n.members.length} of ${n.maxMembers} members.`, url(n));
+    void notify([n.ownerId], "New njangi member", `${who} joined ${n.name}. ${n.members.length} of ${n.maxMembers} members.`, url(n));
     return n;
   });
+}
+
+/** The organiser accepts or declines a join request. */
+export async function answerRequest(ownerId: string, id: string, userId: string, accept: boolean) {
+  const n = await withNjangi(id, (n) => {
+    ownerOnly(n, ownerId, "accept members");
+    forming(n);
+    const req = (n.requests || []).find((q) => q.userId === userId) || fail("That request is gone.");
+    n.requests = (n.requests || []).filter((q) => q.userId !== userId);
+    if (accept) {
+      if (n.members.length >= n.maxMembers) fail("This njangi is full.");
+      const { requestedAt: _r, ...member } = req;
+      void _r;
+      n.members.push({ ...member, joinedAt: new Date().toISOString() });
+      n.manualOrder = undefined;
+    }
+    return n;
+  });
+  void notify(
+    [userId],
+    accept ? "You're in" : "Njangi request declined",
+    accept ? `You joined ${n.name}.` : `The organiser of ${n.name} declined your request.`,
+    accept ? url(n) : "/wallet/njangi",
+  );
+  return n;
 }
 
 /** Before the start, a member changes how many hands (places) they hold. */
@@ -187,6 +275,10 @@ export async function setOrder(userId: string, id: string, order: string[]) {
 export async function leaveNjangi(userId: string, id: string) {
   return withNjangi(id, (n) => {
     if (n.status !== "forming") fail("You can't leave once the njangi has started.");
+    if ((n.requests || []).some((q) => q.userId === userId)) {
+      n.requests = (n.requests || []).filter((q) => q.userId !== userId);
+      return n;
+    }
     if (n.ownerId === userId) {
       n.status = "cancelled";
       n.endedAt = new Date().toISOString();
@@ -200,7 +292,7 @@ export async function leaveNjangi(userId: string, id: string) {
 
 /** The organiser starts: the schedule is fixed now. */
 export async function startNjangi(userId: string, id: string) {
-  const n = await withNjangi(id, (n) => {
+  const n = await withNjangi(id, (n, db) => {
     ownerOnly(n, userId, "start the njangi");
     forming(n);
     if (n.members.length < NJANGI.minMembers) fail("Invite at least one more member first.");
@@ -223,7 +315,9 @@ export async function startNjangi(userId: string, id: string) {
           : n.order === "draw"
             ? shuffled(slots, (max) => randomInt(max))
             : slots;
-      n.rounds = buildRounds(order, now, n.frequency);
+      // Protect early turns: proven payers collect first, newcomers after.
+      const safe = n.protectEarly ? protectOrder(order, (id) => trustOf(db, id).proven) : order;
+      n.rounds = buildRounds(safe, now, n.frequency);
     }
     n.status = "running";
     n.startedAt = now;
@@ -263,12 +357,20 @@ export async function payShare(userId: string, id: string) {
 }
 
 /** Bidding: a member who has not collected yet offers to give up part of the pot to collect now. */
+/** The first third of rounds, protected when protect-early is on. */
+function earlyRound(n: Njangi, round: { index: number }) {
+  return Boolean(n.protectEarly) && round.index < Math.ceil(n.rounds.length / 3);
+}
+
 export async function placeBid(userId: string, id: string, amount: number) {
-  return withNjangi(id, (n) => {
+  return withNjangi(id, (n, db) => {
     if (kindOf(n) !== "bidding") fail("This njangi has no bidding.");
     if (n.status !== "running") fail("This njangi is not running.");
     const round = currentRound(n) || fail("Every round is done.");
     if (!canBid(n, userId)) fail("You have already collected for all your hands.");
+    if (earlyRound(n, round) && !trustOf(db, userId).proven) {
+      fail("Early rounds are for members with a proven payment record. You can bid from the later rounds.");
+    }
     if (!Number.isInteger(amount) || amount < 1) fail("Enter your bid in XAF.");
     if (amount > maxBidOf(n)) fail(`The highest bid allowed is ${xaf(maxBidOf(n))}.`);
     const top = topBid(round);
@@ -324,7 +426,9 @@ function closeRound(db: Db, n: Njangi): Closed {
   } else {
     if (kind === "bidding") {
       const top = topBid(round);
-      const eligible = ids(n).filter((id) => canBid(n, id));
+      const waiting = ids(n).filter((id) => canBid(n, id));
+      const provenWaiting = waiting.filter((id) => trustOf(db, id).proven);
+      const eligible = earlyRound(n, round) && provenWaiting.length ? provenWaiting : waiting;
       // No bids: a fair draw among those who have not collected yet.
       const winner = top ? top.userId : eligible[randomInt(eligible.length)];
       const bid = top ? Math.min(top.amount, n.pot) : 0;
@@ -397,6 +501,13 @@ async function announceClose(n: Njangi, c: Closed) {
 
 /** What a member sees: names, order, who paid, bids, the fund and the numbers. */
 export async function njangiView(n: Njangi, viewerId: string) {
+  const full = await fullView(n, viewerId);
+  // Someone waiting for approval sees the group's name and terms, not its members or money.
+  if (full.pending) return { ...full, members: [], rounds: [], fundLog: [], requests: [], pot: 0, fund: 0, topBid: null };
+  return full;
+}
+
+async function fullView(n: Njangi, viewerId: string) {
   const db = await getDb();
   const people = new Map(db.users.map((u) => [u.id, { id: u.id, name: u.name, lbpayId: u.lbpayId, avatar: u.avatar }]));
   const round = currentRound(n);
@@ -407,8 +518,32 @@ export async function njangiView(n: Njangi, viewerId: string) {
   }
   const top = round ? topBid(round) : null;
   const me = n.members.find((m) => m.userId === viewerId);
+  const isOwner = n.ownerId === viewerId;
+  // Everyone sees town and quarter; the landmark and phone location only the organiser and the person.
+  const place = (m: { userId: string; residence?: NjangiResidence; geo?: Njangi["members"][number]["geo"] }) => {
+    const full = isOwner || m.userId === viewerId;
+    return {
+      residence: m.residence ? { city: m.residence.city, quarter: m.residence.quarter, landmark: full ? m.residence.landmark : "" } : null,
+      geo: full ? m.geo || null : null,
+    };
+  };
+  const { requests: _requests, ...rest } = n;
+  void _requests;
   return {
-    ...n,
+    ...rest,
+    pending: (n.requests || []).some((q) => q.userId === viewerId),
+    requests: isOwner
+      ? (n.requests || []).map((q) => ({
+          userId: q.userId,
+          hands: handsOf(q),
+          requestedAt: q.requestedAt,
+          user: people.get(q.userId) || null,
+          trust: trustOf(db, q.userId),
+          ...place(q),
+        }))
+      : [],
+    approveJoins: n.approveJoins !== false,
+    protectEarly: Boolean(n.protectEarly),
     kind: kindOf(n),
     share: shareOf(n),
     myPayment: me ? memberPayment(n, me) : 0,
@@ -416,7 +551,7 @@ export async function njangiView(n: Njangi, viewerId: string) {
     maxBid: maxBidOf(n),
     fund: n.fund || 0,
     solidarity: n.solidarity || 0,
-    isOwner: n.ownerId === viewerId,
+    isOwner,
     me: viewerId,
     canBid: kindOf(n) === "bidding" && round ? canBid(n, viewerId) : false,
     topBid: top ? { amount: top.amount, userId: top.userId, user: people.get(top.userId) || null } : null,
@@ -425,6 +560,8 @@ export async function njangiView(n: Njangi, viewerId: string) {
     fundLog: (n.fundLog || []).map((f) => ({ ...f, user: people.get(f.userId) || null })),
     members: n.members.map((m) => ({
       ...m,
+      ...place(m),
+      trust: trustOf(db, m.userId),
       hands: handsOf(m),
       user: people.get(m.userId) || null,
       paidThisRound: round ? round.paid.includes(m.userId) : false,

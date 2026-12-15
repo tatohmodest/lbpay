@@ -37,7 +37,21 @@ export const NJANGI = {
   maxSolidarityShare: 0.2,
 } as const;
 
-export type NjangiMember = { userId: string; joinedAt: string; hands?: number };
+/** Where a member lives, as they state it. Members see town and quarter; the rest only the organiser. */
+export type NjangiResidence = { city: string; quarter: string; landmark: string };
+/** Optional phone location at joining. Only the organiser and LBPay staff see it. */
+export type NjangiGeo = { lat: number; lng: number; accuracy: number; at: string };
+
+export type NjangiMember = {
+  userId: string;
+  joinedAt: string;
+  hands?: number;
+  residence?: NjangiResidence;
+  geo?: NjangiGeo;
+};
+
+/** A join waiting for the organiser's yes. */
+export type NjangiRequest = NjangiMember & { requestedAt: string };
 export type NjangiBid = { userId: string; amount: number; at: string };
 
 export type NjangiRound = {
@@ -81,6 +95,12 @@ export type Njangi = {
   /** Organiser-set order (order "manual"): user ids, a member once per hand. */
   manualOrder?: string[];
   members: NjangiMember[];
+  /** Join requests waiting for the organiser (when approveJoins is on). */
+  requests?: NjangiRequest[];
+  /** The organiser accepts each new member. On by default. */
+  approveJoins?: boolean;
+  /** Early turns go to members with a proven payment record. */
+  protectEarly?: boolean;
   status: NjangiStatus;
   rounds: NjangiRound[];
   /** Money held for the current round's pot (not the fund). */
@@ -208,7 +228,62 @@ export type NjangiInput = {
   solidarity?: number;
   /** The organiser's own hands. */
   hands?: number;
+  approveJoins?: boolean;
+  protectEarly?: boolean;
 };
+
+export function validateResidence(r: Partial<NjangiResidence> | undefined): string {
+  const city = String(r?.city || "").trim();
+  const quarter = String(r?.quarter || "").trim();
+  const landmark = String(r?.landmark || "").trim();
+  if (city.length < 2) return "Enter the town you live in.";
+  if (quarter.length < 2) return "Enter your quarter (neighbourhood).";
+  if (landmark.length < 3) return "Add a landmark near your home, so the group can find you.";
+  if (city.length > 40 || quarter.length > 60 || landmark.length > 120) return "Keep your address short.";
+  return "";
+}
+
+export function cleanResidence(r: Partial<NjangiResidence>): NjangiResidence {
+  return { city: String(r.city || "").trim(), quarter: String(r.quarter || "").trim(), landmark: String(r.landmark || "").trim() };
+}
+
+export function cleanGeo(g: unknown): NjangiGeo | undefined {
+  const x = g as Partial<NjangiGeo> | null;
+  if (!x || !Number.isFinite(x.lat) || !Number.isFinite(x.lng)) return undefined;
+  const lat = Number(x.lat);
+  const lng = Number(x.lng);
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return undefined;
+  return { lat, lng, accuracy: Math.max(0, Math.round(Number(x.accuracy) || 0)), at: new Date().toISOString() };
+}
+
+/** A member's njangi record across every group, for the trust profile. */
+export type NjangiTrust = {
+  kycVerified: boolean;
+  accountDays: number;
+  completed: number;
+  roundsDue: number;
+  roundsPaid: number;
+  /** Rounds missed after this member had already collected: the main njangi risk. */
+  missedAfterCollecting: number;
+  /** Paid share of rounds that were due, 0 to 1; null with no history. */
+  onTime: number | null;
+  /** Enough history to be trusted with an early turn. */
+  proven: boolean;
+};
+
+export const TRUST = {
+  /** Rounds of history before a member counts as proven. */
+  minRounds: 3,
+  minOnTime: 0.9,
+} as const;
+
+/**
+ * With protect-early on, proven members take the first turns. The order within
+ * each group keeps whatever the draw, join order or organiser decided.
+ */
+export function protectOrder(order: string[], proven: (id: string) => boolean) {
+  return [...order.filter(proven), ...order.filter((id) => !proven(id))];
+}
 
 export function validateNjangiInput(input: Partial<NjangiInput>): string {
   const name = String(input.name || "").trim();

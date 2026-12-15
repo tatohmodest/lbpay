@@ -13,6 +13,8 @@ import { useCreateNjangi, useJoinNjangi, useNjangis, type NjangiView } from "@/l
 import { useL } from "@/lib/i18n/use-i18n";
 import { NJANGI, cashOutCover, frequencyWord, type NjangiFrequency, type NjangiKind, type NjangiOrder } from "@/lib/njangi";
 import { useNotify } from "@/lib/notify";
+import { useMe } from "@/lib/hooks/wallet";
+import { AddressFields, VerifyFirst, emptyPlace, placeIsValid } from "@/components/njangi-trust";
 
 const FREQS: Array<{ id: NjangiFrequency; en: string; fr: string }> = [
   { id: "weekly", en: "Weekly", fr: "Chaque semaine" },
@@ -75,8 +77,10 @@ function HandsPicker({ value, onChange }: { value: number; onChange: (v: number)
 export default function NjangiHomePage() {
   const L = useL();
   const list = useNjangis();
+  const me = useMe();
   const [creating, setCreating] = useState(false);
   const groups = list.data?.njangis || [];
+  const verified = (me.data?.user?.kyc as { personal?: string } | undefined)?.personal === "verified";
 
   return (
     <MoneyPage
@@ -100,14 +104,19 @@ export default function NjangiHomePage() {
         ))}
       </div>
 
-      <JoinCard />
-
-      {creating ? (
-        <CreateCard onCancel={() => setCreating(false)} />
+      {me.isFetched && !verified ? (
+        <VerifyFirst />
       ) : (
-        <Button className="w-full" onClick={() => setCreating(true)}>
-          {L("Start a njangi", "Lancer une njangi")}
-        </Button>
+        <>
+          <JoinCard />
+          {creating ? (
+            <CreateCard onCancel={() => setCreating(false)} />
+          ) : (
+            <Button className="w-full" onClick={() => setCreating(true)}>
+              {L("Start a njangi", "Lancer une njangi")}
+            </Button>
+          )}
+        </>
       )}
 
       <section className="space-y-3">
@@ -147,7 +156,9 @@ function GroupCard({ n }: { n: NjangiView }) {
             (n.status === "completed" || n.status === "cancelled") && "bg-slate-100 text-slate-500",
           )}
         >
-          {n.status === "running"
+          {n.pending
+            ? L("Waiting for approval", "En attente d'accord")
+            : n.status === "running"
             ? paidMine
               ? L("Paid", "Payé")
               : L("Pay your share", "Payez votre part")
@@ -177,6 +188,7 @@ function JoinCard() {
   const join = useJoinNjangi();
   const [code, setCode] = useState("");
   const [hands, setHands] = useState(1);
+  const [place, setPlace] = useState(emptyPlace);
   return (
     <div className="space-y-3 rounded-[1.25rem] bg-white p-3 ring-1 ring-line/80">
       <div className="flex gap-2">
@@ -187,10 +199,10 @@ function JoinCard() {
           className="font-mono tracking-widest"
         />
         <Button
-          disabled={code.length !== 6 || join.isPending}
+          disabled={code.length !== 6 || join.isPending || !placeIsValid(place)}
           onClick={() =>
             join.mutate(
-              { code, hands },
+              { code, hands, residence: place.residence, geo: place.geo },
               {
                 onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),
                 onError: (e) => notify.error(L("Couldn't join", "Impossible de rejoindre"), e.message),
@@ -201,7 +213,12 @@ function JoinCard() {
           {L("Join", "Rejoindre")}
         </Button>
       </div>
-      {code.length === 6 ? <HandsPicker value={hands} onChange={setHands} /> : null}
+      {code.length === 6 ? (
+        <>
+          <HandsPicker value={hands} onChange={setHands} />
+          <AddressFields value={place} onChange={setPlace} />
+        </>
+      ) : null}
     </div>
   );
 }
@@ -222,6 +239,9 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
   const [fundOn, setFundOn] = useState(false);
   const [solidarity, setSolidarity] = useState("500");
   const [hands, setHands] = useState(1);
+  const [approveJoins, setApproveJoins] = useState(true);
+  const [protectEarly, setProtectEarly] = useState(true);
+  const [place, setPlace] = useState(emptyPlace);
 
   const a = Math.max(0, Number(amount) || 0);
   const m = Math.max(0, Number(members) || 0);
@@ -318,6 +338,33 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
         </span>
       </label>
 
+      <div className="space-y-2 rounded-2xl border border-line p-3 text-sm">
+        <p className="font-bold">{L("Trust and safety", "Confiance et sécurité")}</p>
+        <label className="flex items-start gap-3">
+          <input type="checkbox" className="mt-1" checked={approveJoins} onChange={(e) => setApproveJoins(e.target.checked)} />
+          <span>
+            <span className="font-semibold">{L("I approve who joins", "J'approuve qui rejoint")}</span>
+            <span className="block text-xs text-muted">{L("See each person's ID check, payment record and address before they're in.", "Voyez la vérification, l'historique et l'adresse avant d'accepter.")}</span>
+          </span>
+        </label>
+        {kind !== "together" ? (
+          <label className="flex items-start gap-3">
+            <input type="checkbox" className="mt-1" checked={protectEarly} onChange={(e) => setProtectEarly(e.target.checked)} />
+            <span>
+              <span className="font-semibold">{L("Protect early turns", "Protéger les premiers tours")}</span>
+              <span className="block text-xs text-muted">
+                {L(
+                  "Members with a proven payment record collect first, so nobody can collect early and stop paying.",
+                  "Les membres au bon historique reçoivent en premier, pour que personne ne reçoive tôt puis cesse de payer.",
+                )}
+              </span>
+            </span>
+          </label>
+        ) : null}
+        <p className="text-xs text-muted">{L("Every member needs a verified ID.", "Chaque membre doit avoir une identité vérifiée.")}</p>
+      </div>
+      <AddressFields value={place} onChange={setPlace} />
+
       <div className="rounded-2xl bg-paper p-3 text-sm">
         <p>
           {L("Each hand pays", "Chaque main paie")} <b>{formatXAF(perHand)}</b> {L("every", "chaque")} {frequencyWord(frequency)}
@@ -348,7 +395,8 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
             a < NJANGI.minAmount ||
             m < NJANGI.minMembers ||
             (kind === "together" && rCount < 1) ||
-            fund > maxFund
+            fund > maxFund ||
+            !placeIsValid(place)
           }
           onClick={() =>
             create.mutate(
@@ -363,6 +411,10 @@ function CreateCard({ onCancel }: { onCancel: () => void }) {
                 coverCashOut: cover,
                 solidarity: fund,
                 hands,
+                approveJoins,
+                protectEarly,
+                residence: place.residence,
+                geo: place.geo,
               },
               {
                 onSuccess: (d) => router.push(`/wallet/njangi/${d.njangi.id}`),

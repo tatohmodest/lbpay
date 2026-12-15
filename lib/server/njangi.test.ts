@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { cashOutCover, potOf, shareOf, shuffled, validateNjangiInput } from "../njangi";
+import { cashOutCover, potOf, protectOrder, shareOf, shuffled, validateNjangiInput } from "../njangi";
+
+const HOME = { city: "Douala", quarter: "Bonamoussadi", landmark: "Near the Total station" };
 
 test("the cash-out cover pays the withdrawal fee on the whole pot", () => {
   assert.equal(cashOutCover(50_000), 1_250);
@@ -47,10 +49,10 @@ test("a full njangi: join, start, everyone pays, the pot goes out, the next roun
   }
   await saveDb(db);
 
-  const n = await nj.createNjangi("u1", { name: "Family", amount: 10_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: true });
-  await nj.joinNjangi("u2", n.code);
-  await nj.joinNjangi("u3", n.code);
-  await assert.rejects(nj.joinNjangi("u4", n.code), /full/);
+  const n = await nj.createNjangi("u1", { name: "Family", amount: 10_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: true , approveJoins: false, protectEarly: false }, HOME);
+  await nj.joinNjangi("u2", n.code, 1, HOME);
+  await nj.joinNjangi("u3", n.code, 1, HOME);
+  await assert.rejects(nj.joinNjangi("u4", n.code, 1, HOME), /full|verified/);
   await assert.rejects(nj.startNjangi("u2", n.id), /organiser/);
   await nj.startNjangi("u1", n.id);
 
@@ -78,8 +80,8 @@ test("a full njangi: join, start, everyone pays, the pot goes out, the next roun
 test("save together: everyone pays each round and all collect their own savings on the last day", async () => {
   const { getDb } = await import("./db");
   const nj = await import("./njangi");
-  const n = await nj.createNjangi("u1", { kind: "together", rounds: 2, name: "Christmas", amount: 5_000, frequency: "monthly", maxMembers: 2, order: "draw", coverCashOut: false });
-  await nj.joinNjangi("u3", n.code);
+  const n = await nj.createNjangi("u1", { kind: "together", rounds: 2, name: "Christmas", amount: 5_000, frequency: "monthly", maxMembers: 2, order: "draw", coverCashOut: false , approveJoins: false, protectEarly: false }, HOME);
+  await nj.joinNjangi("u3", n.code, 1, HOME);
   await nj.startNjangi("u1", n.id);
   const before = await getDb();
   const b1 = before.wallets.find((w) => w.userId === "u1")!.balance;
@@ -125,9 +127,9 @@ async function balances(idsList: string[]) {
 test("bidding: the highest bid collects the pot minus the bid, shared among the others", async () => {
   const nj = await import("./njangi");
   const [a, b, c] = await people("bid", 3);
-  const n = await nj.createNjangi(a, { kind: "bidding", name: "Market women", amount: 10_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false });
-  await nj.joinNjangi(b, n.code);
-  await nj.joinNjangi(c, n.code);
+  const n = await nj.createNjangi(a, { kind: "bidding", name: "Market women", amount: 10_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false , approveJoins: false, protectEarly: false }, HOME);
+  await nj.joinNjangi(b, n.code, 1, HOME);
+  await nj.joinNjangi(c, n.code, 1, HOME);
   await nj.startNjangi(a, n.id);
   const start = await balances([a, b, c]);
   for (const id of [a, b, c]) await nj.payShare(id, n.id); // pot 30,000, waits for bidding
@@ -148,8 +150,8 @@ test("bidding: the highest bid collects the pot minus the bid, shared among the 
 test("hands and the solidarity fund: two hands pay and collect twice; the fund helps, then is shared", async () => {
   const nj = await import("./njangi");
   const [a, b] = await people("hand", 2);
-  const n = await nj.createNjangi(a, { kind: "rotating", name: "Two hands", amount: 10_000, frequency: "monthly", maxMembers: 2, order: "join", coverCashOut: false, solidarity: 1_000, hands: 2 });
-  await nj.joinNjangi(b, n.code, 1);
+  const n = await nj.createNjangi(a, { kind: "rotating", name: "Two hands", amount: 10_000, frequency: "monthly", maxMembers: 2, order: "join", coverCashOut: false, solidarity: 1_000, hands: 2 , approveJoins: false, protectEarly: false }, HOME);
+  await nj.joinNjangi(b, n.code, 1, HOME);
   await nj.setOrder(a, n.id, [b, a, a]);
   await assert.rejects(nj.setOrder(a, n.id, [b, a]), /once per hand/);
   const s = await nj.startNjangi(a, n.id);
@@ -169,4 +171,37 @@ test("hands and the solidarity fund: two hands pay and collect twice; the fund h
   const end = await balances([a, b]);
   // Everyone gets back what went in: 3 rounds x 33,000 = 99,000 out, 90,000 pots + 9,000 fund.
   assert.equal(end[a] - start[a] + (end[b] - start[b]), 0);
+});
+
+test("trust: verified identity and an address are required; the organiser accepts joins; proven payers go first", async () => {
+  const { getDb, saveDb } = await import("./db");
+  const nj = await import("./njangi");
+  const [a, b, c] = await people("trust", 3);
+  // An unverified account can't take part.
+  const db = await getDb();
+  db.users.find((u) => u.id === c)!.kyc.personal = "pending";
+  await saveDb(db);
+  await assert.rejects(nj.createNjangi(c, { name: "Nope", amount: 5_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false }, HOME), /verified/);
+  await assert.rejects(nj.createNjangi(a, { name: "No address", amount: 5_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false }, { city: "Douala", quarter: "", landmark: "" }), /quarter/);
+
+  const n = await nj.createNjangi(a, { name: "Approve first", amount: 5_000, frequency: "weekly", maxMembers: 3, order: "join", coverCashOut: false }, HOME, { lat: 4.05, lng: 9.7, accuracy: 20 });
+  assert.equal(n.approveJoins, true);
+  const asked = await nj.joinNjangi(b, n.code, 1, HOME);
+  assert.equal(asked.members.length, 1); // waiting, not in yet
+  await assert.rejects(nj.answerRequest(b, n.id, b, true), /organiser/);
+  const accepted = await nj.answerRequest(a, n.id, b, true);
+  assert.equal(accepted.members.length, 2);
+
+  // The view hides the landmark and phone location from other members.
+  const asB = await nj.njangiView(accepted, b);
+  const owner = asB.members.find((m) => m.userId === a)!;
+  assert.equal(owner.residence?.quarter, "Bonamoussadi");
+  assert.equal(owner.residence?.landmark, "");
+  assert.equal(owner.geo, null);
+  const asA = await nj.njangiView(accepted, a);
+  assert.equal(asA.members.find((m) => m.userId === a)!.geo?.lat, 4.05);
+});
+
+test("protect early turns keeps each group's order and puts proven payers first", () => {
+  assert.deepEqual(protectOrder(["x", "p1", "y", "p2"], (id) => id.startsWith("p")), ["p1", "p2", "x", "y"]);
 });

@@ -1,11 +1,17 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { Njangi, NjangiFrequency, NjangiKind, NjangiOrder } from "@/lib/njangi";
+import type { Njangi, NjangiFrequency, NjangiGeo, NjangiKind, NjangiOrder, NjangiResidence, NjangiTrust } from "@/lib/njangi";
 
 type Person = { id: string; name: string; lbpayId: string; avatar: string } | null;
 
-export type NjangiView = Omit<Njangi, "members" | "rounds" | "kind" | "fundLog" | "manualOrder"> & {
+type Place = { residence: NjangiResidence | null; geo: NjangiGeo | null };
+
+export type NjangiView = Omit<Njangi, "members" | "rounds" | "kind" | "fundLog" | "manualOrder" | "requests"> & {
+  pending: boolean;
+  approveJoins: boolean;
+  protectEarly: boolean;
+  requests: Array<Place & { userId: string; hands: number; requestedAt: string; user: Person; trust: NjangiTrust }>;
   kind: NjangiKind;
   share: number;
   myPayment: number;
@@ -22,7 +28,8 @@ export type NjangiView = Omit<Njangi, "members" | "rounds" | "kind" | "fundLog" 
   fundLog: Array<{ at: string; userId: string; amount: number; note: string; user: Person }>;
   currentRound: number | null;
   overdue: boolean;
-  members: Array<{
+  members: Array<Place & {
+    trust: NjangiTrust;
     userId: string;
     joinedAt: string;
     hands: number;
@@ -78,6 +85,10 @@ export type NjangiCreateInput = {
   coverCashOut: boolean;
   solidarity: number;
   hands: number;
+  approveJoins: boolean;
+  protectEarly: boolean;
+  residence: NjangiResidence;
+  geo: Omit<NjangiGeo, "at"> | null;
 };
 
 export function useCreateNjangi() {
@@ -91,7 +102,7 @@ export function useCreateNjangi() {
 export function useJoinNjangi() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (input: { code: string; hands: number }) => call<{ njangi: NjangiView }>("/api/njangi", post({ action: "join", ...input })),
+    mutationFn: (input: { code: string; hands: number; residence: NjangiResidence; geo: Omit<NjangiGeo, "at"> | null }) => call<{ njangi: NjangiView }>("/api/njangi", post({ action: "join", ...input })),
     onSuccess: () => client.invalidateQueries({ queryKey: ["njangis"] }),
   });
 }
@@ -101,6 +112,7 @@ export type NjangiAction =
   | { action: "pay"; pin: string }
   | { action: "bid"; amount: number }
   | { action: "hands"; hands: number }
+  | { action: "accept" | "decline"; to: string }
   | { action: "order"; order: string[] }
   | { action: "grant"; to: string; amount: number; note: string; pin: string };
 

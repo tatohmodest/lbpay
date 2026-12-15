@@ -3,6 +3,7 @@ import { requireActiveUser } from "@/lib/server/guard";
 import { pinFailResponse, verifyUserPin } from "@/lib/server/pin";
 import {
   getNjangi,
+  answerRequest,
   grantFromFund,
   isNjangiError,
   leaveNjangi,
@@ -23,7 +24,8 @@ export async function GET(_request: Request, ctx: Ctx) {
   const { id } = await ctx.params;
   const n = await getNjangi(id);
   // Only members see a njangi; to anyone else it does not exist.
-  if (!n || !n.members.some((m) => m.userId === auth.user!.id)) {
+  const uid = auth.user.id;
+  if (!n || !(n.members.some((m) => m.userId === uid) || (n.requests || []).some((q) => q.userId === uid))) {
     return NextResponse.json({ error: "Njangi not found." }, { status: 404 });
   }
   return NextResponse.json({ njangi: await njangiView(n, auth.user.id) });
@@ -63,7 +65,9 @@ export async function POST(request: Request, ctx: Ctx) {
     const simple =
       body.action === "bid"
         ? await placeBid(auth.user.id, id, Number(body.amount))
-        : body.action === "hands"
+        : body.action === "accept" || body.action === "decline"
+          ? await answerRequest(auth.user.id, id, String(body.to || ""), body.action === "accept")
+          : body.action === "hands"
           ? await setHands(auth.user.id, id, Number(body.hands))
           : body.action === "order"
             ? await setOrder(auth.user.id, id, Array.isArray(body.order) ? body.order.map(String) : [])

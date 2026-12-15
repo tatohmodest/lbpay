@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   try {
     if (body.action === "join") {
-      const n = await joinNjangi(auth.user.id, String(body.code || ""), Number(body.hands || 1));
+      const n = await joinNjangi(auth.user.id, String(body.code || ""), Number(body.hands || 1), body.residence as never, body.geo);
       return NextResponse.json({ ok: true, njangi: await njangiView(n, auth.user.id) });
     }
     const n = await createNjangi(auth.user.id, {
@@ -31,7 +31,9 @@ export async function POST(request: Request) {
       maxMembers: Number(body.maxMembers),
       order: body.order as NjangiInput["order"],
       coverCashOut: body.coverCashOut === true,
-    });
+      approveJoins: body.approveJoins !== false,
+      protectEarly: body.protectEarly !== false,
+    }, body.residence as never, body.geo);
     return NextResponse.json({ ok: true, njangi: await njangiView(n, auth.user.id) });
   } catch (error) {
     if (isNjangiError(error)) return NextResponse.json({ error: error.message }, { status: 400 });

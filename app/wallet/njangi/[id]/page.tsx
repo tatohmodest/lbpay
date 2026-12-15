@@ -14,6 +14,7 @@ import { useL } from "@/lib/i18n/use-i18n";
 import { frequencyWord } from "@/lib/njangi";
 import { useNotify } from "@/lib/notify";
 import { isPinError, readPinFail } from "@/lib/pin-fail";
+import { TrustBadge, mapLink } from "@/components/njangi-trust";
 
 type Pin = { kind: "pay" } | { kind: "grant"; to: string; amount: number; note: string };
 
@@ -48,7 +49,31 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
       backHref="/wallet/njangi"
       trust={false}
     >
-      {n.status === "forming" ? <Forming n={n} run={run} busy={act.isPending} /> : null}
+      {n.pending ? (
+        <div className="space-y-3 rounded-[1.5rem] bg-white p-5 text-sm ring-1 ring-line/80">
+          <p className="font-bold">{L("Waiting for the organiser", "En attente de l'organisateur")}</p>
+          <p className="text-muted">
+            {L(
+              "Your request was sent. The organiser checks each member before letting them in. You'll get a notification.",
+              "Votre demande est envoyée. L'organisateur vérifie chaque membre avant de l'accepter. Vous recevrez une notification.",
+            )}
+          </p>
+          <Button variant="ghost" className="w-full" onClick={() => run({ action: "leave" }, L("Request withdrawn", "Demande retirée"))}>
+            {L("Withdraw my request", "Retirer ma demande")}
+          </Button>
+        </div>
+      ) : null}
+      {!n.pending ? (
+        <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+          <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">{L("Every member ID-verified", "Chaque membre vérifié")}</span>
+          {n.approveJoins ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-700">{L("Organiser approves joins", "L'organisateur approuve les entrées")}</span> : null}
+          {n.protectEarly && n.kind !== "together" ? (
+            <span className="rounded-full bg-brand-soft px-2 py-0.5 text-brand-deep">{L("Early turns protected", "Premiers tours protégés")}</span>
+          ) : null}
+        </div>
+      ) : null}
+      {n.isOwner && n.requests.length ? <Requests n={n} run={run} busy={act.isPending} /> : null}
+      {n.status === "forming" && !n.pending ? <Forming n={n} run={run} busy={act.isPending} /> : null}
       {n.status === "running" ? <Running n={n} run={run} busy={act.isPending} onPay={() => setPin({ kind: "pay" })} /> : null}
       {n.status === "completed" ? (
         <p className="rounded-[1.25rem] bg-brand-soft p-4 text-sm font-semibold text-brand-deep">
@@ -58,7 +83,7 @@ export default function NjangiPage({ params }: { params: Promise<{ id: string }>
         </p>
       ) : null}
       {n.solidarity > 0 ? <Fund n={n} onGrant={(to, amount, note) => setPin({ kind: "grant", to, amount, note })} /> : null}
-      <Members n={n} />
+      {!n.pending ? <Members n={n} /> : null}
       {n.rounds.length ? <Schedule n={n} /> : null}
 
       <ConfirmSheet
@@ -377,6 +402,53 @@ function Fund({ n, onGrant }: { n: NjangiView; onGrant: (to: string, amount: num
   );
 }
 
+/** The organiser decides on each join request with the person's record and address in view. */
+function Requests({ n, run, busy }: { n: NjangiView; run: Run; busy: boolean }) {
+  const L = useL();
+  return (
+    <section className="space-y-3 rounded-[1.5rem] bg-white p-4 ring-2 ring-amber-200">
+      <h2 className="text-sm font-bold uppercase tracking-wide text-amber-800">
+        {L("Join requests", "Demandes d'entrée")} · {n.requests.length}
+      </h2>
+      {n.requests.map((q) => (
+        <div key={q.userId} className="rounded-2xl bg-paper p-3">
+          <div className="flex items-center gap-3">
+            {q.user ? <AppImg src={q.user.avatar} alt="" width={40} height={40} className="size-10 rounded-full object-cover" /> : null}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-bold">
+                {q.user?.name} <span className="font-normal text-muted">@{q.user?.lbpayId}</span>
+              </p>
+              <p className="text-xs text-muted">
+                {q.hands > 1 ? `${q.hands} ${L("hands", "mains")} · ` : ""}
+                {q.residence ? `${q.residence.quarter}, ${q.residence.city} · ${q.residence.landmark}` : ""}
+                {q.geo ? (
+                  <>
+                    {" · "}
+                    <a href={mapLink(q.geo)} target="_blank" rel="noreferrer" className="font-semibold text-brand-deep underline">
+                      {L("see on map", "voir sur la carte")}
+                    </a>
+                  </>
+                ) : (
+                  ` · ${L("no location shared", "position non partagée")}`
+                )}
+              </p>
+            </div>
+          </div>
+          <TrustBadge trust={q.trust} />
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="secondary" className="flex-1" disabled={busy} onClick={() => run({ action: "decline", to: q.userId }, L("Declined", "Refusé"))}>
+              {L("Decline", "Refuser")}
+            </Button>
+            <Button size="sm" className="flex-1" disabled={busy} onClick={() => run({ action: "accept", to: q.userId }, L("Member accepted", "Membre accepté"))}>
+              {L("Accept", "Accepter")}
+            </Button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function Members({ n }: { n: NjangiView }) {
   const L = useL();
   return (
@@ -398,6 +470,21 @@ function Members({ n }: { n: NjangiView }) {
                 {n.kind !== "together" && n.status !== "forming" ? ` · ${L("collected", "reçu")} ${m.collected}/${m.hands}` : ""}
                 {m.missedRounds ? ` · ${m.missedRounds} ${L("unpaid", "impayé(s)")}` : ""}
               </p>
+              {m.residence ? (
+                <p className="text-xs text-muted">
+                  {m.residence.quarter}, {m.residence.city}
+                  {m.residence.landmark ? ` · ${m.residence.landmark}` : ""}
+                  {m.geo ? (
+                    <>
+                      {" · "}
+                      <a href={mapLink(m.geo)} target="_blank" rel="noreferrer" className="font-semibold text-brand-deep underline">
+                        {L("map", "carte")}
+                      </a>
+                    </>
+                  ) : null}
+                </p>
+              ) : null}
+              <TrustBadge trust={m.trust} compact />
             </div>
             {n.status === "running" ? (
               <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-bold", m.paidThisRound ? "bg-brand-soft text-brand-deep" : "bg-amber-100 text-amber-800")}>
